@@ -68,7 +68,7 @@ pub(crate) fn gradient_color(stops: &[(f64, Color)], position: f64) -> Color {
             } else {
                 1.0
             };
-            return c1.blend(c2, f as f32);
+            return c1.blend(c2, f);
         }
     }
     stops[stops.len() - 1].1

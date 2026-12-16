@@ -50,6 +50,9 @@ pub struct Node {
     pub inline_styles: Styles,
     /// Computed styles (cascade + inline + inheritance), refreshed every frame.
     pub styles: Styles,
+    /// Inherited properties this node doesn't set itself (bits of
+    /// [`rustual_css::INHERITED_PROPERTIES`]): their values in `styles` come from the parent.
+    pub inherited: u16,
     pub disabled: bool,
     pub border_title: Option<String>,
     pub border_subtitle: Option<String>,
@@ -77,6 +80,11 @@ pub struct Node {
     pub is_cover: bool,
     /// Screens only: the maximized widget ([`Ctx::maximize`](crate::Ctx::maximize)).
     pub maximized: Option<NodeId>,
+    /// Stays scrolled to the bottom as content grows (Textual `Widget.anchor()`), until the
+    /// scroll position moves up; scrolling back to the bottom re-engages it.
+    pub anchored: bool,
+    /// The anchor is released (the user scrolled away from the bottom).
+    pub anchor_released: bool,
     /// Bindings added at runtime ([`Ctx::bind`](crate::Ctx::bind)), after the widget's own.
     pub extra_bindings: Vec<crate::binding::Binding>,
 }
@@ -98,6 +106,7 @@ impl Node {
             type_names,
             inline_styles: Styles::default(),
             styles: Styles::default(),
+            inherited: 0,
             disabled: false,
             border_title: None,
             border_subtitle: None,
@@ -114,6 +123,8 @@ impl Node {
             cover: None,
             is_cover: false,
             maximized: None,
+            anchored: false,
+            anchor_released: false,
         }
     }
 
@@ -183,6 +194,16 @@ pub struct Dom {
     /// The active (top) screen as of the last layout / key dispatch, for read-only observers
     /// (the runtime itself uses its screen stack).
     pub active_screen: Option<NodeId>,
+    /// The current screen mode, mirrored for read-only observers (`""`: the default mode);
+    /// see [`Dom::current_mode`].
+    pub mode: String,
+    /// The focused widget saved for each screen that isn't active (pushed under another
+    /// screen, or a suspended mode): restored when it is active again, and what `:focus` /
+    /// `:focus-within` match there meanwhile (Textual keeps focus per screen).
+    pub screen_focus: std::collections::HashMap<NodeId, NodeId>,
+    /// Screens pushed as part of a widget (e.g. `Select`'s overlay, which Textual mounts as the
+    /// widget's child): focus inside one is focus within its owner.
+    pub screen_owner: std::collections::HashMap<NodeId, NodeId>,
 }
 
 /// A screen's own title and sub-title (`None`: use the app's).
@@ -195,6 +216,16 @@ pub struct ScreenTitle {
 impl Dom {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The current screen mode (Textual `App.current_mode`), readable without a `Ctx`
+    /// (e.g. from `check_action`).
+    pub fn current_mode(&self) -> &str {
+        if self.mode.is_empty() {
+            crate::screens::DEFAULT_MODE
+        } else {
+            &self.mode
+        }
     }
 
     /// The title shown for `id`'s screen: the screen's own (`Screen.title`), else `app_title`.
@@ -344,6 +375,43 @@ impl Dom {
         out
     }
 
+    /// The focused widget as seen from `id`'s screen: the saved focus of a screen that isn't
+    /// active, else [`Dom::focused`].
+    pub fn focus_for(&self, id: NodeId) -> Option<NodeId> {
+        if let (Some(f), false) = (self.focused, self.screen_owner.is_empty()) {
+            // Focus in an overlay owned by a widget of `id`'s screen is that screen's focus.
+            let owner = self
+                .screen_of(f)
+                .and_then(|s| self.screen_owner.get(&s))
+                .copied();
+            if owner.is_some_and(|o| self.screen_of(o) == self.screen_of(id)) {
+                return Some(f);
+            }
+        }
+        if !self.screen_focus.is_empty() {
+            if let Some(f) = self.screen_of(id).and_then(|s| self.screen_focus.get(&s)) {
+                return Some(*f);
+            }
+        }
+        self.focused
+    }
+
+    /// Whether the focused node `focused` is `node` or inside it, counting an overlay screen
+    /// as part of its owner ([`Dom::screen_owner`]).
+    pub fn focus_within(&self, node: NodeId, focused: NodeId) -> bool {
+        let mut f = focused;
+        for _ in 0..8 {
+            if f == node || self.is_ancestor(node, f) {
+                return true;
+            }
+            match self.screen_of(f).and_then(|s| self.screen_owner.get(&s)) {
+                Some(owner) => f = *owner,
+                None => return false,
+            }
+        }
+        false
+    }
+
     /// The screen (child of root) containing `id`, if any.
     pub fn screen_of(&self, id: NodeId) -> Option<NodeId> {
         self.ancestors_with_self(id)
@@ -463,12 +531,11 @@ impl<'a> SelectorNode for NodeRef<'a> {
     fn has_pseudo_class(&self, pseudo: &str) -> bool {
         let dom = self.dom;
         match pseudo {
-            "focus" => dom.focused == Some(self.id),
-            "blur" => dom.focused != Some(self.id),
+            "focus" => dom.focus_for(self.id) == Some(self.id),
+            "blur" => dom.focus_for(self.id) != Some(self.id),
             "focus-within" => dom
-                .focused
-                .map(|f| f == self.id || dom.is_ancestor(self.id, f))
-                .unwrap_or(false),
+                .focus_for(self.id)
+                .is_some_and(|f| dom.focus_within(self.id, f)),
             "hover" => dom
                 .hovered
                 .map(|h| h == self.id || dom.is_ancestor(self.id, h))

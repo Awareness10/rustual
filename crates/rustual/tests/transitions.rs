@@ -229,7 +229,7 @@ async fn animate_color_respects_level() {
 
 #[derive(Default)]
 struct Probe {
-    value: f32,
+    value: f64,
     done: bool,
 }
 

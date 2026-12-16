@@ -48,6 +48,7 @@ mod arrange;
 mod box_model;
 mod dock;
 mod grid;
+pub(crate) use grid::GridOptions;
 mod horizontal;
 mod stream;
 #[cfg(test)]
@@ -104,6 +105,15 @@ pub fn layout_screen(dom: &mut Dom, env: &RenderEnv, screen: NodeId, size: Size)
     }
     for (id, layout, scroll) in results {
         if let Some(n) = dom.get_mut(id) {
+            if n.anchored {
+                let bottom = scroll.y >= layout.max_scroll().y;
+                if !n.anchor_released && !bottom {
+                    n.anchor_released = true;
+                } else if n.anchor_released && bottom {
+                    // Back at the bottom (Textual's `_check_anchor`).
+                    n.anchor_released = false;
+                }
+            }
             n.layout = layout;
             n.scroll_offset = scroll;
         }
@@ -248,7 +258,15 @@ impl Pass<'_> {
         }
 
         let max = layout.max_scroll();
-        let scroll = node.scroll_offset.clamp(max.x, max.y);
+        let mut scroll = node.scroll_offset.clamp(max.x, max.y);
+        if node.anchored && !node.anchor_released {
+            // Anchored: follow the bottom (Textual: `_compositor`), unless the scroll position
+            // was moved above the previous bottom since the last layout (released in
+            // `layout_screen`).
+            if node.scroll_offset.y >= node.layout.max_scroll().y {
+                scroll.y = max.y;
+            }
+        }
         let content_origin = layout.content_region.offset();
         let sub_clip = node_clip.intersection(&layout.content_region);
         let visible = layout.visible;

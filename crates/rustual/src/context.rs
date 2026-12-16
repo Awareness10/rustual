@@ -649,6 +649,16 @@ impl<'a> Ctx<'a> {
         self.app.push_screen(pusher, screen.into(), true)
     }
 
+    /// Push a modal screen that is part of this widget, as Textual mounts overlays (e.g.
+    /// `Select`'s list) as the widget's children: focus inside it is focus within this widget
+    /// (`:focus-within`), which itself loses `:focus` meanwhile.
+    pub fn push_overlay(&mut self, screen: impl Into<Child>) -> NodeId {
+        let owner = self.node;
+        let id = self.app.push_screen(owner, screen.into(), true);
+        self.app.dom.screen_owner.insert(id, owner);
+        id
+    }
+
     /// Pop the top screen; the pusher receives [`crate::app::ScreenDismissed`].
     pub fn pop_screen(&mut self) {
         self.app.queue.push_back(Pending::PopScreen(None));
@@ -731,6 +741,48 @@ impl<'a> Ctx<'a> {
         let max = self.max_scroll();
         let next = Offset::new(cur.x + dx, cur.y + dy).clamp(max.x, max.y);
         self.scroll_to(next.x, next.y);
+    }
+
+    /// Anchor node `id` to the bottom (Textual `Widget.anchor()`): it scrolls to the end now
+    /// and stays there as content is added, until the scroll position moves up (scrolling back
+    /// to the bottom anchors it again). `false` clears the anchor.
+    pub fn anchor(&mut self, id: NodeId, anchor: bool) {
+        if anchor {
+            self.app.animator.cancel_scroll(id);
+        }
+        if let Some(n) = self.node_mut(id) {
+            n.anchored = anchor;
+            n.anchor_released = false;
+            if anchor {
+                n.scroll_offset.y = i32::MAX / 2;
+            }
+        }
+        self.app.dirty = true;
+    }
+
+    /// Whether node `id` or one of its ancestors is in a smooth scroll (Textual
+    /// `Widget.is_scrolling`), e.g. to skip expensive updates while scrolling.
+    pub fn is_scrolling(&self, id: NodeId) -> bool {
+        self.app
+            .dom
+            .ancestors_with_self(id)
+            .into_iter()
+            .any(|a| self.app.animator.scroll_target(a) != (None, None))
+    }
+
+    /// Release the anchor of node `id`, so it scrolls normally (Textual `release_anchor`).
+    pub fn release_anchor(&mut self, id: NodeId) {
+        if let Some(n) = self.node_mut(id) {
+            n.anchor_released = true;
+        }
+    }
+
+    /// Whether node `id` is anchored (and not released).
+    pub fn is_anchored(&self, id: NodeId) -> bool {
+        self.app
+            .dom
+            .get(id)
+            .is_some_and(|n| n.anchored && !n.anchor_released)
     }
 
     /// For self-scrolling widgets: scroll so `region` (in virtual/content coordinates) is visible.

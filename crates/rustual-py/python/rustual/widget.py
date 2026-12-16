@@ -175,6 +175,17 @@ def _compose(node: Any) -> list[Widget]:
     return nodes
 
 
+def _is_native_reactive(cls: type, name: str) -> bool:
+    """Whether ``name`` is a settable property of a built-in widget class: the bindings expose
+    Textual's reactives of built-in widgets (e.g. ``Sparkline.data``) as native-backed
+    properties, which ``data_bind`` may target like reactives."""
+    for klass in cls.__mro__:
+        attr = klass.__dict__.get(name)
+        if attr is not None:
+            return isinstance(attr, property) and attr.fset is not None and bool(klass.__dict__.get("_rs_framework"))
+    return False
+
+
 # ------------------------------------------------------------------------------- styles proxy
 
 
@@ -183,9 +194,28 @@ def _css_value(value: Any) -> str:
         return "initial"
     if isinstance(value, bool):
         return "true" if value else "false"
+    from .color import Color
+    from .css.scalar import Scalar
+
+    if isinstance(value, Color):  # a NamedTuple: before the tuple case
+        return value.css
+    if isinstance(value, Scalar):  # likewise (`50w`, `1fr`, `auto`)
+        return str(value)
     if isinstance(value, (tuple, list)):
         return " ".join(_css_value(v) for v in value)
     return str(value)
+
+
+def _inline_declaration(prop: str, value: Any) -> str:
+    """A ``styles.<prop> = value`` assignment as a CSS declaration."""
+    if prop == "hatch" and isinstance(value, (tuple, list)) and value:
+        value = (_hatch_character(str(value[0])), *value[1:])
+    return f"{prop}: {_css_value(value)}"
+
+
+def _inline_css(widget: Widget) -> str:
+    """The widget's inline styles as CSS (for reading them before it is mounted)."""
+    return "; ".join(_inline_declaration(prop, value) for prop, value in widget._inline.items())
 
 
 _HATCH_KEYWORDS = frozenset({"left", "right", "cross", "horizontal", "vertical"})
@@ -199,7 +229,9 @@ def _hatch_character(character: str) -> str:
 
 
 class Styles:
-    """``widget.styles``: set CSS properties inline (``widget.styles.background = "red"``)."""
+    """``widget.styles``: set CSS properties inline (``widget.styles.background = "red"``) and read
+    them (``widget.styles.width``): the widget's own value from its CSS rules and inline styles
+    (inherited values don't count), in Textual's types, else the property's default."""
 
     def __init__(self, widget: Widget) -> None:
         object.__setattr__(self, "_widget", widget)
@@ -208,17 +240,39 @@ class Styles:
         widget: Widget = object.__getattribute__(self, "_widget")
         prop = name.replace("_", "-")
         widget._inline[prop] = value
-        css = value
-        if prop == "hatch" and isinstance(value, (tuple, list)) and value:
-            css = (_hatch_character(str(value[0])), *value[1:])
-        widget._apply_inline(f"{prop}: {_css_value(css)}")
+        widget._apply_inline(_inline_declaration(prop, value))
+
+    def __dir__(self) -> list[str]:
+        # The properties served by `__getattr__` too (for `dir()` and completion).
+        from .css import _style_read
+
+        return sorted(set(super().__dir__()) | _style_read.PROPERTIES)
 
     def __getattr__(self, name: str) -> Any:
+        from .css import _style_read
+
+        key = name.replace("-", "_")
+        if key not in _style_read.PROPERTIES:
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
         widget: Widget = object.__getattribute__(self, "_widget")
-        prop = name.replace("_", "-")
-        if prop in ("display", "visibility") and widget.is_mounted:
-            return native.computed_style(widget._node, prop)
-        return widget._inline.get(prop)
+        if widget.is_mounted:
+            return _style_read.read(widget._node, key)
+        # Before mounting: what was set inline (parsed as when applied), else the default.
+        return _style_read.read_css(_inline_css(widget), key)
+
+    def has_rule(self, rule_name: str) -> bool:
+        """Whether the widget's own CSS rules or inline styles set ``rule_name``."""
+        from .css import _style_read
+
+        widget: Widget = object.__getattribute__(self, "_widget")
+        key = rule_name.replace("-", "_")
+        if widget.is_mounted:
+            return _style_read.has_rule(widget._node, key)
+        return _style_read.has_rule_css(_inline_css(widget), key)
+
+    def get_rule(self, rule_name: str, default: Any = None) -> Any:
+        """The value of ``rule_name`` if the widget's own rules set it, else ``default``."""
+        return getattr(self, rule_name.replace("-", "_")) if self.has_rule(rule_name) else default
 
     def parse_inline(self, css: str) -> None:
         widget: Widget = object.__getattribute__(self, "_widget")
@@ -232,7 +286,9 @@ class Styles:
             current = widget._inline.get(attr.replace("_", "-"))
             if isinstance(current, (int, float)):
                 return current
-            return 1.0 if attr == "opacity" else 0
+            if attr in ("opacity", "text_opacity"):
+                return getattr(self, attr)  # the computed value (CSS may set it)
+            return 0
 
         _context_animator().animate(self, attribute, value, getter=get, **kwargs)
 
@@ -374,6 +430,18 @@ class Widget:
         css_parts = [
             klass.__dict__["DEFAULT_CSS"] for klass in reversed(cls.__mro__) if klass.__dict__.get("DEFAULT_CSS")
         ]
+        # Per-class DEFAULT_CSS with Textual's tie breaker (-depth among the widget bases), so a
+        # subclass's rules beat its bases' at equal specificity whatever the mount order; the
+        # native base widget's CSS sits at the depth of the class that picks its kind.
+        css_layers: list[tuple[str, str, int]] = []
+        native_depth: int | None = None
+        bases = [klass for klass in cls.__mro__ if isinstance(klass, type) and issubclass(klass, Widget)]
+        for depth, klass in enumerate(bases):
+            if klass.__dict__.get("DEFAULT_CSS"):
+                key = f"py:{klass.__module__}.{klass.__qualname__}"
+                css_layers.append((key, klass.__dict__["DEFAULT_CSS"], -depth))
+            if native_depth is None and "_rs_kind" in klass.__dict__:
+                native_depth = depth
         handlers: set[str] = set()
         for klass in cls.__mro__:
             for attr in klass.__dict__:
@@ -391,6 +459,8 @@ class Widget:
         return {
             "type_names": type_names,
             "default_css": "\n".join(css_parts),
+            "css_layers": css_layers,
+            "native_css_depth": native_depth or 0,
             "handlers": sorted(handlers),
             "has_render": user_defines("render"),
             "has_compose": user_defines("compose"),
@@ -400,6 +470,7 @@ class Widget:
             "has_check_consume_key": user_defines("check_consume_key"),
             "bindings": [b._native() for b in collect_bindings(cls)],
             "help": cls.HELP,
+            "allow_maximize": None if cls.ALLOW_MAXIMIZE is None else bool(cls.ALLOW_MAXIMIZE),
             # Screens only (Textual `Screen.AUTO_FOCUS`); the app's is passed with its config.
             "auto_focus": getattr(cls, "AUTO_FOCUS", None) if _is_screen_class(cls) else None,
         }
@@ -410,6 +481,8 @@ class Widget:
         styles = ";".join(self._inline_css) or None
         children = list(self._pending_children)
         self._pending_children = []
+        for child in children:
+            child.__dict__["_compose_parent"] = self
         return {
             "kind": self._rs_kind,
             "kwargs": self._rs_kwargs(),
@@ -434,9 +507,13 @@ class Widget:
         ) or (self._rs_kind == "Widget" and name == "can_focus")
 
     def _rs_compose(self) -> list[Widget]:
-        return compose(self)
+        children = compose(self)
+        for child in children:
+            child.__dict__["_compose_parent"] = self
+        return children
 
     def _rs_on_mount(self) -> None:
+        self.__dict__.pop("_compose_parent", None)
         _context.flush_deferred()
         Reactive._initialize_object(self)
         self._initialize_data_bind()
@@ -635,7 +712,8 @@ class Widget:
     @property
     def parent(self) -> Widget | None:
         if not self.is_mounted:
-            return None
+            # Mid-mount (e.g. in `compose()`) the parent is known before the DOM links it.
+            return self.__dict__.get("_compose_parent") if self._node is not None else None
         return _widget_for(native.parent(self._node))
 
     @property
@@ -647,7 +725,13 @@ class Widget:
     @property
     def screen(self) -> Screen:
         if not self.is_mounted:
-            raise NoMatches(f"{self!r} is not mounted")
+            # Mid-mount (e.g. in `compose()`): the screen of the parent being mounted.
+            node = self.parent
+            while node is not None and not _is_screen_class(type(node)):
+                node = node.parent
+            if node is None:
+                raise NoMatches(f"{self!r} is not mounted")
+            return node
         node = native.screen_of(self._node)
         if node is None:
             return self.app.screen
@@ -898,6 +982,27 @@ class Widget:
     def tooltip(self, value: str | None) -> None:
         self._set_node_text("tooltip", "_tooltip", None if value is None else str(value))
 
+    @property
+    def offset(self) -> Offset:
+        """The widget's offset from its place in the layout (the ``offset`` style, in cells)."""
+        value = self._inline.get("offset")
+        if isinstance(value, (tuple, list)) and len(value) == 2:
+            try:
+                return Offset(int(value[0]), int(value[1]))
+            except (TypeError, ValueError):
+                pass
+        return Offset(0, 0)
+
+    @offset.setter
+    def offset(self, offset: tuple[int, int]) -> None:
+        x, y = offset
+        self.styles.offset = (int(x), int(y))
+
+    def with_tooltip(self: WidgetType, tooltip: str | None) -> WidgetType:
+        """Set a tooltip and return the widget (for use in `compose`)."""
+        self.tooltip = tooltip
+        return self
+
     # -- geometry --------------------------------------------------------------------------------
 
     @property
@@ -981,6 +1086,54 @@ class Widget:
         cx, cy, _, _ = self._scroll_state()
         native.scroll_to(self._node, int(cx if x is None else x), int(cy if y is None else y))
 
+    @property
+    def is_scrolling(self) -> bool:
+        """Is this widget, or a container of it, in a smooth scroll?"""
+        return self.is_mounted and bool(native.is_scrolling(self._node))
+
+    @property
+    def is_maximized(self) -> bool:
+        """Is this widget maximized?"""
+        try:
+            return self.screen.maximized is self
+        except Exception:
+            return False
+
+    @property
+    def is_in_maximized_view(self) -> bool:
+        """Is this widget, or one of its ancestors, maximized?"""
+        try:
+            maximized = self.screen.maximized
+        except Exception:
+            return False
+        if maximized is None:
+            return False
+        node: Widget | None = self
+        while node is not None:
+            if node is maximized:
+                return True
+            node = node.parent
+        return False
+
+    def anchor(self, anchor: bool = True) -> None:
+        """Anchor a scrollable widget: it stays scrolled to the bottom when content is added,
+        until the user moves the scroll position (scrolling back to the bottom re-anchors)."""
+        native.anchor(self._node, bool(anchor))
+
+    def release_anchor(self) -> None:
+        """Release the anchor, so the widget scrolls normally."""
+        native.release_anchor(self._node)
+
+    @property
+    def is_anchored(self) -> bool:
+        """Is this widget anchored?"""
+        return self.is_mounted and bool(native.is_anchored(self._node))
+
+    def set_scroll(self, x: float | None, y: float | None) -> None:
+        """Set the scroll position at once (no animation); `None` keeps that axis."""
+        cx, cy, _, _ = self._scroll_state()
+        native.scroll_to(self._node, round(cx if x is None else x), round(cy if y is None else y))
+
     def scroll_relative(self, x: float | None = None, y: float | None = None, **kwargs: Any) -> None:
         cx, cy, _, _ = self._scroll_state()
         self.scroll_to(cx + (x or 0), cy + (y or 0))
@@ -1025,14 +1178,27 @@ class Widget:
 
     @property
     def has_focus(self) -> bool:
-        return self.is_mounted and native.focused() == self._node
+        # Focus is per screen: a widget on a screen under another keeps it (as in Textual).
+        return self.is_mounted and native.focus_for(self._node) == self._node
 
     @property
     def has_focus_within(self) -> bool:
-        if not self.is_mounted:
-            return False
-        focused = native.focused()
-        return focused is not None and focused in native.query(self._node, "*")
+        return self.is_mounted and native.has_pseudo_class(self._node, "focus-within")
+
+    @property
+    def allow_maximize(self) -> bool:
+        """Whether the widget may be maximized (``ALLOW_MAXIMIZE``, else ``can_focus``)."""
+        if self.is_mounted:
+            return bool(native.allow_maximize(self._node))
+        return bool(self.can_focus) if self.ALLOW_MAXIMIZE is None else bool(self.ALLOW_MAXIMIZE)
+
+    def has_pseudo_class(self, class_name: str) -> bool:
+        """Whether the widget has the pseudo class (``focus``, ``hover``, ``disabled``, ...)."""
+        return self.is_mounted and bool(native.has_pseudo_class(self._node, class_name))
+
+    def has_pseudo_classes(self, class_names: set[str]) -> bool:
+        """Whether the widget has all the given pseudo classes."""
+        return all(self.has_pseudo_class(name) for name in class_names)
 
     @property
     def is_mouse_over(self) -> bool:
@@ -1274,7 +1440,7 @@ class Widget:
             bind_vars[reactive.name] = reactive
         mine = _reactives_of(type(self))
         for name, value in bind_vars.items():
-            if name not in mine:
+            if name not in mine and not _is_native_reactive(type(self), name):
                 raise ReactiveError(f"Unable to bind non-reactive attribute {name!r} on {self!r}")
             if isinstance(value, Reactive) and value.name not in _reactives_of(type(parent)):
                 raise ReactiveError(f"Unable to bind {value.name!r}: not a reactive of {parent!r}")

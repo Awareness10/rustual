@@ -350,9 +350,9 @@ impl Document {
         let nl = self.newline.as_str();
         let first = &self.lines[top.0];
         let mut out = first[byte_index(first, top.1)..].to_string();
-        for row in top.0 + 1..bottom.0 {
+        for line in &self.lines[top.0 + 1..bottom.0] {
             out.push_str(nl);
-            out.push_str(&self.lines[row]);
+            out.push_str(line);
         }
         out.push_str(nl);
         out.push_str(slice_chars(&self.lines[bottom.0], 0, bottom.1));

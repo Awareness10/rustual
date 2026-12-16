@@ -140,7 +140,31 @@ pub type TextStyle = Style; // only attribute fields are used, never colors
 pub enum ColorValue {
     Color(Color),
     /// `color: auto 87%` → pick contrasting white/black over the background, alpha 0.87.
-    Auto(f32),
+    Auto(f64),
+}
+
+/// Line type of a grid [`Keyline`] (Textual `VALID_KEYLINE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeylineType {
+    None,
+    Thin,
+    Heavy,
+    Double,
+}
+
+/// `keyline: <none|thin|heavy|double> [<color>] [<alpha>%]`: lines drawn around (and between)
+/// the children of a grid container, in its gutters (Textual `keyline`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Keyline {
+    pub line: KeylineType,
+    pub color: Color,
+}
+
+impl Keyline {
+    /// Whether keylines are drawn (anything but `none`).
+    pub fn is_active(&self) -> bool {
+        self.line != KeylineType::None
+    }
 }
 
 /// `hatch: <left|right|cross|horizontal|vertical|"c"> <color> [<alpha>%]`: blank cells inside
@@ -172,6 +196,21 @@ impl Hatch {
         self.character != ' ' && !self.color.is_transparent()
     }
 }
+
+/// The inherited properties, in the bit order of [`Styles::inherit_from_tracked`].
+pub const INHERITED_PROPERTIES: [&str; 11] = [
+    "color",
+    "text-align",
+    "text-wrap",
+    "text-overflow",
+    "link-color",
+    "link-background",
+    "link-color-hover",
+    "link-background-hover",
+    "text-style",
+    "link-style",
+    "link-style-hover",
+];
 
 /// All supported style properties. Field names map to CSS names with `_` → `-`
 /// (e.g. `content_align_horizontal` ← `content-align-horizontal`, also set by `content-align: center middle`).
@@ -218,8 +257,11 @@ pub struct Styles {
     pub background_tint: Option<Color>,
     pub tint: Option<Color>,
     pub hatch: Option<Hatch>,
-    pub opacity: Option<f32>,
-    pub text_opacity: Option<f32>,
+    pub keyline: Option<Keyline>,
+    pub opacity: Option<f64>,
+    pub text_opacity: Option<f64>,
+    /// Blank cells added at both ends of every line of text (Textual `line-pad`).
+    pub line_pad: Option<i32>,
     pub text_style: Option<TextStyle>,
     pub text_align: Option<TextAlign>,
     pub text_wrap: Option<TextWrap>,
@@ -265,10 +307,11 @@ pub struct Styles {
     pub column_span: Option<i32>,
     pub row_span: Option<i32>,
 
-    pub link_color: Option<Color>,
+    /// May be `auto` (Textual's `$link-color` is `auto 87%`).
+    pub link_color: Option<ColorValue>,
     pub link_background: Option<Color>,
     pub link_style: Option<TextStyle>,
-    pub link_color_hover: Option<Color>,
+    pub link_color_hover: Option<ColorValue>,
     pub link_background_hover: Option<Color>,
     pub link_style_hover: Option<TextStyle>,
 
@@ -320,8 +363,10 @@ impl Styles {
             background_tint,
             tint,
             hatch,
+            keyline,
             opacity,
             text_opacity,
+            line_pad,
             text_style,
             text_align,
             text_wrap,
@@ -363,7 +408,7 @@ impl Styles {
             link_style_hover,
             transitions,
         } = other;
-        overlay!(self; display, visibility, layout, position, width, height, min_width, min_height, max_width, max_height, box_sizing, margin, padding, border_top, border_right, border_bottom, border_left, outline_top, outline_right, outline_bottom, outline_left, border_title_align, border_subtitle_align, border_title_color, border_title_background, border_title_style, border_subtitle_color, border_subtitle_background, border_subtitle_style, color, background, background_tint, tint, hatch, opacity, text_opacity, text_style, text_align, text_wrap, text_overflow, content_align_horizontal, content_align_vertical, align_horizontal, align_vertical, dock, offset_x, offset_y, layer, layers, overflow_x, overflow_y, scrollbar_gutter, scrollbar_size_vertical, scrollbar_size_horizontal, scrollbar_color, scrollbar_color_hover, scrollbar_color_active, scrollbar_background, scrollbar_background_hover, scrollbar_background_active, scrollbar_corner_color, grid_size_columns, grid_size_rows, grid_columns, grid_rows, grid_gutter_horizontal, grid_gutter_vertical, column_span, row_span, link_color, link_background, link_style, link_color_hover, link_background_hover, link_style_hover, transitions);
+        overlay!(self; display, visibility, layout, position, width, height, min_width, min_height, max_width, max_height, box_sizing, margin, padding, border_top, border_right, border_bottom, border_left, outline_top, outline_right, outline_bottom, outline_left, border_title_align, border_subtitle_align, border_title_color, border_title_background, border_title_style, border_subtitle_color, border_subtitle_background, border_subtitle_style, color, background, background_tint, tint, hatch, keyline, opacity, text_opacity, line_pad, text_style, text_align, text_wrap, text_overflow, content_align_horizontal, content_align_vertical, align_horizontal, align_vertical, dock, offset_x, offset_y, layer, layers, overflow_x, overflow_y, scrollbar_gutter, scrollbar_size_vertical, scrollbar_size_horizontal, scrollbar_color, scrollbar_color_hover, scrollbar_color_active, scrollbar_background, scrollbar_background_hover, scrollbar_background_active, scrollbar_corner_color, grid_size_columns, grid_size_rows, grid_columns, grid_rows, grid_gutter_horizontal, grid_gutter_vertical, column_span, row_span, link_color, link_background, link_style, link_color_hover, link_background_hover, link_style_hover, transitions);
     }
 
     /// Fill unset *inherited* properties from the parent's computed styles. Inherited:
@@ -376,6 +421,30 @@ impl Styles {
         self.link_style = inherit_text_style(self.link_style.take(), &parent.link_style);
         self.link_style_hover =
             inherit_text_style(self.link_style_hover.take(), &parent.link_style_hover);
+    }
+
+    /// Like [`Styles::inherit_from`], returning which inherited properties were unset here
+    /// (bit `i` for [`INHERITED_PROPERTIES`]`[i]`): what Textual's `styles` reports as unset.
+    pub fn inherit_from_tracked(&mut self, parent: &Styles) -> u16 {
+        let unset = [
+            self.color.is_none(),
+            self.text_align.is_none(),
+            self.text_wrap.is_none(),
+            self.text_overflow.is_none(),
+            self.link_color.is_none(),
+            self.link_background.is_none(),
+            self.link_color_hover.is_none(),
+            self.link_background_hover.is_none(),
+            self.text_style.is_none(),
+            self.link_style.is_none(),
+            self.link_style_hover.is_none(),
+        ];
+        self.inherit_from(parent);
+        unset
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| **u)
+            .fold(0, |mask, (i, _)| mask | (1 << i))
     }
 
     /// The transition for CSS property `property` (`"offset"`, `"text-opacity"`; `_` is
@@ -415,10 +484,18 @@ impl Styles {
     pub fn get_hatch(&self) -> Option<Hatch> {
         self.hatch.filter(Hatch::is_active)
     }
-    pub fn get_opacity(&self) -> f32 {
+    /// The keyline to draw, if any (`None` when unset or `none`).
+    pub fn get_keyline(&self) -> Option<Keyline> {
+        self.keyline.filter(Keyline::is_active)
+    }
+    /// `line-pad` (0 when unset).
+    pub fn get_line_pad(&self) -> i32 {
+        self.line_pad.unwrap_or(0)
+    }
+    pub fn get_opacity(&self) -> f64 {
         self.opacity.unwrap_or(1.0)
     }
-    pub fn get_text_opacity(&self) -> f32 {
+    pub fn get_text_opacity(&self) -> f64 {
         self.text_opacity.unwrap_or(1.0)
     }
     pub fn get_overflow_x(&self) -> Overflow {

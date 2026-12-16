@@ -38,6 +38,12 @@ Widget {
     scrollbar-color-active: $scrollbar-active;
     scrollbar-color-hover: $scrollbar-hover;
     scrollbar-corner-color: $scrollbar-corner-color;
+    link-background: $link-background;
+    link-color: $link-color;
+    link-style: $link-style;
+    link-background-hover: $link-background-hover;
+    link-color-hover: $link-color-hover;
+    link-style-hover: $link-style-hover;
 }
 Screen.-maximized-view {
     hatch: right $panel;
@@ -322,6 +328,10 @@ pub(crate) struct AppState {
     pub ansi_color: Option<bool>,
     /// `NO_COLOR` was set (or [`App::no_color`]).
     pub no_color: bool,
+    /// Show notification toasts (Textual's `run_test(notifications=...)`; on by default).
+    pub show_notifications: bool,
+    /// Show tooltips (Textual's `run_test(tooltips=...)`; on by default).
+    pub show_tooltips: bool,
     /// The active screen at the last layout (for `ScreenSuspend` / `ScreenResume`).
     pub last_active_screen: Option<NodeId>,
     /// `HORIZONTAL_BREAKPOINTS` / `VERTICAL_BREAKPOINTS` of the app: `(min size, class)`.
@@ -335,7 +345,6 @@ pub(crate) struct AppState {
     /// screen → node that pushed it.
     pub screen_pushers: HashMap<NodeId, NodeId>,
     /// screen → node focused when another screen was pushed on top.
-    pub screen_focus: HashMap<NodeId, NodeId>,
     pub scroll_visible_request: Option<NodeId>,
     pub bell_count: usize,
     pub notifications: Vec<Notification>,
@@ -418,6 +427,8 @@ impl App {
             theme: default_theme(),
             ansi_color: None,
             no_color: std::env::var_os("NO_COLOR").is_some(),
+            show_notifications: true,
+            show_tooltips: true,
             last_active_screen: None,
             breakpoints: Breakpoints::default(),
             breakpoint_classes: HashMap::new(),
@@ -426,7 +437,6 @@ impl App {
             mouse_down_on: None,
             mouse_pos: None,
             screen_pushers: HashMap::new(),
-            screen_focus: HashMap::new(),
             scroll_visible_request: None,
             bell_count: 0,
             notifications: Vec::new(),
@@ -485,6 +495,19 @@ impl App {
     /// `App(ansi_color=...)`.
     pub fn ansi_color(mut self, ansi_color: bool) -> Self {
         self.state.ansi_color = Some(ansi_color);
+        self
+    }
+
+    /// Show notifications as toasts (default `true`). With `false` they are still recorded
+    /// (`Pilot::notifications`) but not drawn, like Textual's `run_test(notifications=False)`.
+    pub fn notifications(mut self, show: bool) -> Self {
+        self.state.show_notifications = show;
+        self
+    }
+
+    /// Show tooltips (default `true`); Textual's `run_test(tooltips=False)` turns them off.
+    pub fn tooltips(mut self, show: bool) -> Self {
+        self.state.show_tooltips = show;
         self
     }
 
@@ -743,14 +766,19 @@ impl AppState {
         }
         let root = self.root;
         self.register_css(root);
-        // The root's compose() goes onto the default screen.
+        // The root's compose() goes onto the default screen (made first, as Textual has it
+        // before the app composes).
+        let default_screen = match self.screens_ext.default_screen.clone() {
+            Some(factory) => factory(),
+            None => Child::new(Box::new(Screen::new())),
+        };
         let children = self
             .dom
             .get_mut(root)
             .and_then(|n| n.widget.as_mut())
             .map(|w| w.compose())
             .unwrap_or_default();
-        let screen = self.mount_screen(Child::new(Box::new(Screen::new())).with(children), false);
+        let screen = self.mount_screen(default_screen.with(children), false);
         self.screens.push(screen);
         self.queue.push_back(Pending::Mount(root));
         self.process_queue();
@@ -786,6 +814,20 @@ impl AppState {
     fn register_css(&mut self, id: NodeId) {
         let Some(node) = self.dom.get(id) else { return };
         let Some(widget) = node.widget() else { return };
+        let layers = widget.default_css_layers();
+        if !layers.is_empty() {
+            for (key, css, tie) in layers {
+                let key = format!("default:{key}");
+                for e in self
+                    .env
+                    .stylesheet
+                    .add_source_ranked(&key, css, Origin::Default, tie)
+                {
+                    self.css_errors.push(format!("{key}:{e}"));
+                }
+            }
+            return;
+        }
         let css = widget.default_css();
         if css.is_empty() {
             return;
@@ -896,11 +938,14 @@ impl AppState {
                 Origin::Default,
             );
         }
-        // Every screen gets a toast rack (last child) to show notifications.
-        let rack = self.build_node(Child::new(
-            Box::new(crate::widgets::toast::ToastRack::new()),
-        ));
-        self.dom.append_child(id, rack);
+        // Every screen gets a toast rack (last child) to show notifications, unless they are
+        // turned off (Textual's `run_test` doesn't mount the rack by default).
+        if self.show_notifications {
+            let rack = self.build_node(Child::new(Box::new(
+                crate::widgets::toast::ToastRack::new(),
+            )));
+            self.dom.append_child(id, rack);
+        }
         let root = self.root;
         self.dom.append_child(root, id);
         self.dirty = true;
@@ -909,7 +954,7 @@ impl AppState {
 
     pub(crate) fn push_screen(&mut self, pusher: NodeId, child: Child, modal: bool) -> NodeId {
         if let (Some(top), Some(f)) = (self.active_screen(), self.dom.focused) {
-            self.screen_focus.insert(top, f);
+            self.dom.screen_focus.insert(top, f);
         }
         let id = self.mount_screen(child, modal);
         self.screens.push(id);
@@ -927,6 +972,7 @@ impl AppState {
         }
         let screen = self.screens.pop().expect("screen");
         let pusher = self.screen_pushers.remove(&screen);
+        self.dom.screen_owner.remove(&screen);
         if self.last_active_screen == Some(screen) {
             // Textual sends `ScreenSuspend` before the popped screen goes away.
             self.last_active_screen = None;
@@ -943,6 +989,7 @@ impl AppState {
         }
         if let Some(top) = self.active_screen() {
             let f = self
+                .dom
                 .screen_focus
                 .remove(&top)
                 .filter(|f| self.dom.contains(*f));
@@ -1360,6 +1407,17 @@ impl AppState {
 
     pub(crate) fn set_focus(&mut self, id: Option<NodeId>) {
         let id = id.filter(|i| self.dom.contains(*i));
+        if let Some(i) = id {
+            // Focus is per screen (Textual `Screen.set_focus`): a widget on a screen under the
+            // top one becomes that screen's focus, restored when it is on top again.
+            let screen = self.dom.screen_of(i);
+            if let Some(s) =
+                screen.filter(|s| Some(*s) != self.active_screen() && self.screens.contains(s))
+            {
+                self.dom.screen_focus.insert(s, i);
+                return;
+            }
+        }
         if self.dom.focused == id {
             return;
         }
@@ -1454,7 +1512,7 @@ impl AppState {
         let focus = if screen == self.active_screen() {
             self.dom.focused
         } else {
-            screen.and_then(|s| self.screen_focus.get(&s).copied())
+            screen.and_then(|s| self.dom.screen_focus.get(&s).copied())
         };
         let start = focus.or(screen).unwrap_or(self.root);
         let mut chain = self.dom.ancestors_with_self(start);
@@ -1898,12 +1956,14 @@ impl AppState {
                 self.size,
                 now,
             );
-            if let Some(p) = parent.and_then(|p| self.dom.get(p)) {
-                styles.inherit_from(&p.styles);
-            }
+            let inherited = match parent.and_then(|p| self.dom.get(p)) {
+                Some(p) => styles.inherit_from_tracked(&p.styles),
+                None => 0,
+            };
             let children = node.children.clone();
             if let Some(node) = self.dom.get_mut(id) {
                 node.styles = styles;
+                node.inherited = inherited;
             }
             for c in children.into_iter().rev() {
                 stack.push((c, Some(id)));

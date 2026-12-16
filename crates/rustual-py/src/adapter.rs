@@ -36,8 +36,14 @@ pub(crate) struct ClassInfo {
     help: Option<&'static str>,
     /// `Screen.AUTO_FOCUS` (screens only).
     auto_focus: Option<&'static str>,
+    /// `ALLOW_MAXIMIZE` (`None`: the base widget's rule).
+    allow_maximize: Option<bool>,
     /// Base widget CSS + Python `DEFAULT_CSS` (the base kind is fixed per class).
     combined_css: std::sync::OnceLock<&'static str>,
+    /// Each Python class's `DEFAULT_CSS`: `(source key, css, tie breaker)`.
+    css_layers: Vec<(&'static str, &'static str, i32)>,
+    /// Tie breaker depth of the base widget's own CSS.
+    native_css_depth: i32,
 }
 
 impl ClassInfo {
@@ -88,6 +94,12 @@ pub(crate) fn class_info(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Arc
             .into_boxed_slice(),
     );
     let default_css = leak(get("default_css")?.extract()?);
+    let css_layers = get("css_layers")?
+        .extract::<Vec<(String, String, i32)>>()?
+        .into_iter()
+        .map(|(key, css, tie)| (leak(key), leak(css), tie))
+        .collect();
+    let native_css_depth: i32 = get("native_css_depth")?.extract()?;
     let handlers: HashSet<String> = get("handlers")?
         .extract::<Vec<String>>()?
         .into_iter()
@@ -113,7 +125,10 @@ pub(crate) fn class_info(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Arc
         bindings,
         help: help.map(leak),
         auto_focus: auto_focus.map(leak),
+        allow_maximize: get("allow_maximize")?.extract()?,
         combined_css: std::sync::OnceLock::new(),
+        css_layers,
+        native_css_depth,
     });
     let _ = py;
     CLASS_INFO
@@ -347,6 +362,17 @@ impl Widget for PyWidget {
         self.info.css_with_base(self.base.as_ref())
     }
 
+    fn default_css_layers(&self) -> Vec<(&'static str, &'static str, i32)> {
+        let mut layers = self.info.css_layers.clone();
+        let base = self.base.default_css();
+        if !base.is_empty() {
+            // Same key as when the base widget is mounted by itself.
+            let key = self.base.type_names().first().copied().unwrap_or("Widget");
+            layers.push((key, base, -self.info.native_css_depth));
+        }
+        layers
+    }
+
     fn on_attach(&mut self, id: NodeId) {
         self.base.on_attach(id);
         call_py(|py| self.obj.bind(py).setattr("_node", node_to_int(id)));
@@ -555,7 +581,9 @@ impl Widget for PyWidget {
     }
 
     fn allow_maximize(&self) -> Option<bool> {
-        self.base.allow_maximize()
+        self.info
+            .allow_maximize
+            .or_else(|| self.base.allow_maximize())
     }
 
     fn help(&self) -> Option<&str> {

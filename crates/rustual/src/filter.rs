@@ -10,7 +10,7 @@ use rustual_render::{Attrs, Canvas, Color, TerminalTheme};
 
 /// Factor for converting `dim` to a color: 0 is the background, 1 the text color
 /// (`TEXTUAL_DIM_FACTOR` default).
-pub const DIM_FACTOR: f32 = 0.66;
+pub const DIM_FACTOR: f64 = 0.66;
 
 /// How the frame is written to the terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -75,9 +75,19 @@ fn truecolor(fg: &mut Color, bg: &mut Color, attrs: &mut Attrs, theme: &Terminal
     }
 }
 
+/// Bake `dim` into the cell's color now (what Textual's filters have done to a screen's
+/// output before a translucent screen above blends it). ANSI colors are left for the final
+/// filter.
+pub(crate) fn bake_dim(fg: &mut Color, bg: Color, attrs: &mut Attrs) {
+    if attrs.contains(Attrs::DIM) && fg.ansi.is_none() && bg.ansi.is_none() {
+        *fg = dim_color(bg, *fg);
+        attrs.remove(Attrs::DIM);
+    }
+}
+
 /// `dim_color`: `color` blended towards `background` by [`DIM_FACTOR`].
 fn dim_color(background: Color, color: Color) -> Color {
-    let mix = |b: u8, c: u8| (b as f32 + (c as f32 - b as f32) * DIM_FACTOR) as u8;
+    let mix = |b: u8, c: u8| (b as f64 + (c as f64 - b as f64) * DIM_FACTOR) as u8;
     Color::rgba(
         mix(background.r, color.r),
         mix(background.g, color.g),

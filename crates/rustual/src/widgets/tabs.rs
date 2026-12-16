@@ -292,9 +292,9 @@ impl Widget for Underline {
             .into_iter()
             .find_map(|a| ctx.dom.widget::<Tabs>(a));
         if let (Some((from, t)), Some((s, e))) = (tabs.and_then(|t| t.underline_slide()), range) {
-            let lerp = |a: f32, b: i32| a + (b as f32 - a) * t;
+            let lerp = |a: f64, b: i32| a + (b as f64 - a) * t;
             let bar = BarRenderable::new(
-                (lerp(from.0, s) as f64, lerp(from.1, e) as f64),
+                (lerp(from.0, s), lerp(from.1, e)),
                 highlight,
                 background,
                 ctx.size.width,
@@ -407,8 +407,8 @@ pub struct Tabs {
     /// Extra CSS type names (used by `TabbedContent`'s `ContentTabs`).
     content_tabs: bool,
     /// Underline slide: the range it started from (relative to the underline) and progress.
-    underline_from: Option<(f32, f32)>,
-    underline_t: f32,
+    underline_from: Option<(f64, f64)>,
+    underline_t: f64,
 }
 
 impl Tabs {
@@ -438,12 +438,12 @@ impl Tabs {
     }
 
     /// While the underline slides: (start range, eased progress 0..1).
-    fn underline_slide(&self) -> Option<((f32, f32), f32)> {
+    fn underline_slide(&self) -> Option<((f64, f64), f64)> {
         self.underline_from.map(|f| (f, self.underline_t))
     }
 
     /// Columns (relative to the underline) under `tab`, from the last layout.
-    fn underline_span(ctx: &Ctx, tab: NodeId) -> Option<(f32, f32)> {
+    fn underline_span(ctx: &Ctx, tab: NodeId) -> Option<(f64, f64)> {
         let underline = ctx.query_in(ctx.id(), "Underline").into_iter().next()?;
         let origin = ctx.dom().get(underline)?.layout.content_region;
         let t = ctx.dom().get(tab)?;
@@ -451,11 +451,11 @@ impl Tabs {
             return None;
         }
         let r = t.layout.content_region;
-        Some(((r.x - origin.x) as f32, (r.right() - origin.x) as f32))
+        Some(((r.x - origin.x) as f64, (r.right() - origin.x) as f64))
     }
 
     /// Where the underline is currently drawn (mid-slide or under the active tab).
-    fn underline_now(&self, ctx: &Ctx) -> Option<(f32, f32)> {
+    fn underline_now(&self, ctx: &Ctx) -> Option<(f64, f64)> {
         let target = Self::underline_span(ctx, self.active_tab(ctx)?)?;
         Some(match self.underline_slide() {
             Some((from, t)) => (
@@ -467,7 +467,7 @@ impl Tabs {
     }
 
     /// Slide the underline from `from` to the active tab (Textual's `_highlight_active`).
-    fn slide_underline(&mut self, from: (f32, f32), ctx: &mut Ctx) {
+    fn slide_underline(&mut self, from: (f64, f64), ctx: &mut Ctx) {
         let own_ctx = ctx
             .dom()
             .get(ctx.id())

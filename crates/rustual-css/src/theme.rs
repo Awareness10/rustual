@@ -19,8 +19,8 @@ pub struct Theme {
     pub panel: Option<String>,
     pub boost: Option<String>,
     pub dark: bool,
-    pub luminosity_spread: f32,
-    pub text_alpha: f32,
+    pub luminosity_spread: f64,
+    pub text_alpha: f64,
     /// Explicit variable overrides.
     pub variables: HashMap<String, String>,
     /// An ANSI theme: colors are the terminal's own (`ansi_*`), and the app uses native ANSI
@@ -37,7 +37,7 @@ const DEFAULT_LIGHT_BACKGROUND: &str = "#efefef";
 
 /// Textual's `Color.blend(destination, factor, alpha)`: returns `self` / `destination`
 /// unchanged at the extremes, otherwise a lerp with the given alpha (or lerped alpha).
-fn blend(c: Color, dest: Color, factor: f32, alpha: Option<f32>) -> Color {
+fn blend(c: Color, dest: Color, factor: f64, alpha: Option<f64>) -> Color {
     if factor <= 0.0 {
         return c;
     }
@@ -235,7 +235,7 @@ impl Theme {
                     n if n > 0 => format!("{name}-lighten-{n}"),
                     _ => name.to_string(),
                 };
-                let delta = n as f32 * step;
+                let delta = n as f64 * step;
                 let value = if is_dark_shade {
                     let dark_background = blend(background, color, 0.15, Some(1.0));
                     get(

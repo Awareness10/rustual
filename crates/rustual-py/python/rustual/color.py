@@ -22,6 +22,21 @@ class Color(NamedTuple):
     g: int
     b: int
     a: float = 1.0
+    ansi: int | None = None
+    """The terminal's ANSI color index (``-1``: its default color), as in Textual."""
+    auto: bool = False
+    """A color that contrasts with the background (``auto``), as in Textual."""
+
+    def __repr__(self) -> str:
+        r, g, b, a, ansi, auto = self
+        parts = [str(r), str(g), str(b)]
+        if a != 1.0:
+            parts.append(f"a={int(a) if float(a).is_integer() else a}")
+        if ansi is not None:
+            parts.append(f"ansi={ansi}")
+        if auto:
+            parts.append("auto=True")
+        return f"Color({', '.join(parts)})"
 
     @classmethod
     def parse(cls, color: str | Color) -> Color:
@@ -56,6 +71,12 @@ class Color(NamedTuple):
     @property
     def hex(self) -> str:
         return f"#{self.r:02X}{self.g:02X}{self.b:02X}"
+
+    @property
+    def css(self) -> str:
+        """The color in CSS RGB or RGBA form (``"rgb(10,20,30)"`` / ``"rgba(50,70,80,0.5)"``)."""
+        r, g, b, a = self[:4]
+        return f"rgb({r},{g},{b})" if a == 1 else f"rgba({r},{g},{b},{a})"
 
     @property
     def rgb(self) -> tuple[int, int, int]:

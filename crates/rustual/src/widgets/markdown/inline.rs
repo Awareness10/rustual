@@ -8,6 +8,7 @@ use crate::context::Ctx;
 use crate::widget::RenderCtx;
 use rustual_css::AlignH;
 use rustual_css::AlignV;
+use rustual_css::ColorValue;
 use rustual_render::{Strip, Style, Text};
 use std::cell::RefCell;
 
@@ -54,10 +55,15 @@ impl InlineStyles {
             .link_style
             .clone()
             .unwrap_or_else(|| var_style("link-style", "underline"));
-        link.fg = styles
-            .link_color
-            .or_else(|| ctx.var_color("link-color"))
-            .map(|c| bg.composite(c));
+        // `auto` contrasts with the background, as for `color`.
+        let resolve = |v: &ColorValue| match v {
+            ColorValue::Color(c) => bg.composite(*c),
+            ColorValue::Auto(alpha) => bg.composite(bg.get_contrast_text(*alpha)),
+        };
+        link.fg = match &styles.link_color {
+            Some(v) => Some(resolve(v)),
+            None => ctx.var_color("link-color").map(|c| bg.composite(c)),
+        };
         link.bg = styles
             .link_background
             .or_else(|| ctx.var_color("link-background"))
@@ -66,19 +72,19 @@ impl InlineStyles {
             .link_style_hover
             .clone()
             .unwrap_or_else(|| var_style("link-style-hover", "bold"));
-        link_hover.fg = styles
-            .link_color_hover
-            .or_else(|| ctx.var_color("link-color-hover"))
-            .map(|c| bg.composite(c));
+        link_hover.fg = match &styles.link_color_hover {
+            Some(v) => Some(resolve(v)),
+            None => ctx.var_color("link-color-hover").map(|c| bg.composite(c)),
+        };
         link_hover.bg = styles
             .link_background_hover
             .or_else(|| ctx.var_color("link-background-hover"))
             .map(|c| bg.composite(c));
         InlineStyles {
-            strong: partial(ctx.component_style("strong"), &base),
-            em: partial(ctx.component_style("em"), &base),
-            strike: partial(ctx.component_style("s"), &base),
-            code: partial(ctx.component_style("code_inline"), &base),
+            strong: partial(ctx.markup_class_style("strong"), &base),
+            em: partial(ctx.markup_class_style("em"), &base),
+            strike: partial(ctx.markup_class_style("s"), &base),
+            code: partial(ctx.markup_class_style("code_inline"), &base),
             link,
             link_hover,
         }

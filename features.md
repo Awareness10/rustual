@@ -12,11 +12,16 @@ How the percentages are made:
   matter in practice.
 
 **Overall: ~90% of commonly used Textual functionality, ~70% of full parity** (estimates).
-**Python API surface: 58% of Textual's public names** (measured: 765 / 1306 class attributes,
-140 / 247 module names, 2026-10-19); the commonly used part is far higher, the misses are mostly
-internals and rarely used hooks. Test counts and coverage: see the badges in the [README](README.md#testing) (updated by CI). CI tests Linux, macOS and Windows; Python wheels for all three are on [PyPI](https://pypi.org/project/rustual-py/) and [GitHub releases](https://github.com/Awareness10/rustual/releases).
+**Python API as used by real apps: 92% works** (measured 2026-12-16 by `scripts/usage_coverage.py`:
+of the Textual names 17 popular Textual apps use, counted once per app, 92% exist in rustual-py with
+the keyword arguments the apps pass, 0.4% partly and 7.9% not; 2 of the 17 apps import nothing
+rustual-py lacks. Textual's own examples: 100%, its docs snippets: 98%).
+**Python API surface: 62% of Textual's public module names, 66% of class attributes** (measured
+by `scripts/api_coverage.py`: 161 / 259 and 661 / 1000, each name counted once; 46 of the present
+names only partly match, e.g. missing parameters); the misses are mostly internals and rarely used
+hooks. Test counts and coverage: see the badges in the [README](README.md#testing) (updated by CI). CI tests Linux, macOS and Windows; Python wheels for all three are on [PyPI](https://pypi.org/project/rustual-py/) and [GitHub releases](https://github.com/Awareness10/rustual/releases).
 
-_Last updated: 2026-10-19._
+_Last updated: 2026-12-16._
 
 ## Core runtime
 
@@ -55,23 +60,25 @@ _Last updated: 2026-10-19._
 |---|---|---|---|
 | Tokenizer/parser, nesting `&`, `!important`, comments | ✅ | 95 | real Textual DEFAULT_CSS from 102 widgets parses cleanly |
 | Selectors: type/class/id/universal, `>` and descendant, lists | ✅ | 95 | type selectors match "subclass" type names |
-| Pseudo-classes | ✅ | 90 | focus, focus-within, hover, disabled, enabled, dark, light, ansi, nocolor, first/last-child, even/odd, empty, can-focus; no `:inline` |
+| Pseudo-classes | ✅ | 90 | focus, focus-within (per screen, as Textual; overlays count as part of their owner), hover, disabled, enabled, dark, light, ansi, nocolor, first/last-child, even/odd, empty, can-focus; no `:inline` |
 | Variables (`$var`, theme vars) | ✅ | 100 | |
 | Themes & design system | ✅ | 95 | 22 built-in themes, including `ansi-dark` / `ansi-light`; `TEXTUAL_THEME` picks the default (unknown names fall back to `textual-dark`); variables match Python's output within ±2 per channel (ANSI themes exactly) |
-| Cascade (specificity, origin, important) | ✅ | 95 | |
+| Cascade (specificity, origin, important) | ✅ | 95 | a subclass's `DEFAULT_CSS` beats its bases' (Textual's MRO-depth tie breaker) |
 | Box model: width/height/min/max, margin, padding, box-sizing | ✅ | 95 | |
 | Units: cells, %, fr, w, h, vw, vh, auto | ✅ | 95 | |
 | Colors: names, hex, rgb/hsl, alpha `%`, `auto` contrast | ✅ | 95 | `ansi_*` / `ansi_default` are the terminal's own colors (see ANSI themes): opaque, alpha ignored, they win when composited |
-| Borders (19 kinds), titles/subtitles, outline | ✅ | 95 | titles default to the left and subtitles to the right; `auto` label colors (e.g. `$text-muted`) contrast with the label's background |
+| Borders (19 kinds), titles/subtitles, outline | ✅ | 95 | titles default to the left and subtitles to the right, in the border color; `auto` label colors (e.g. `$text-muted`) contrast with the label's background |
 | Text: color, text-style, text-align, text-wrap, text-overflow, text-opacity | ✅ | 90 | `dim` is drawn as a color blended 66% towards the background unless ANSI colors are native (as Textual) |
-| background, background-tint, tint, opacity | ✅ | 85 | |
+| background, background-tint, tint, opacity | ✅ | 95 | `opacity` is cumulative over ancestors and fades backgrounds and borders as Textual does; backgrounds follow Textual's `background_colors` (tint inherited by children, translucent backgrounds over the ancestor chain, maximized widgets on their ancestors' background) |
 | content-align, align | ✅ | 95 | |
 | dock, layers, layer, offset, position: absolute | ✅ | 85 | |
 | overflow, scrollbar-size, scrollbar colors, scrollbar-gutter | ✅ | 95 | hover/active colors, ⅛-cell thumb ends (`ScrollBarRender`), theme scrollbar variables |
-| Grid: grid-size, grid-columns/rows, gutter, spans | ✅ | 90 | |
+| Grid: grid-size, grid-columns/rows, gutter, spans | ✅ | 95 | `ItemGrid` options (`min_column_width`, `max_column_width`, `regular`, `stretch_height`) |
 | CSS `transition` | ✅ | 90 | `transition: <prop> <duration> [<easing>] [<delay>], ...` → `Styles::transitions`; runtime overlay in `transition.rs` (deterministic under Pilot `wait`, skipped below `AnimationLevel::Full`); opacity, text-opacity, offset, width/height, min/max-*, margin, padding, color, background, tint, background-tint, border(-edge) colors, scrollbar-*, link-* colors; `_`/`-` both accepted in names; mismatched units resolve to cells (`auto` → cells from the layout; to `auto`/`fr` jumps); inline-styled properties are not transitioned |
 | `hatch` | ✅ | 100 | `hatch: <left\|right\|cross\|horizontal\|vertical\|"c"> <color> [<alpha>%]` or `none`: blank cells of the padding box (including spaces between words) drawn as the hatch character in `background + color`; children cover it; maximized views are hatched (`Screen.-maximized-view`); Python `styles.hatch = ("right", "red")` |
-| keyline, pointer, constrain, overlay, expand, line-pad | ❌ | 0 | parsed and ignored |
+| `keyline` | ✅ | 95 | `keyline: <none\|thin\|heavy\|double> [<color>] [<alpha>%]`: the grid is inset by one cell and box-drawing lines are drawn around and between its children, joined where they meet, in `base background + color` (Textual's `Canvas`); Python `styles.keyline = ("thin", color)` |
+| `line-pad` | ✅ | 95 | text wraps `2n` narrower, lines padded with `n` cells in the line style (Button uses it) |
+| pointer, constrain, overlay, expand | ❌ | 0 | parsed and ignored |
 | CSS hot reload / `CSS_PATH` file watching | 🟡 | 30 | `App::css_path` loads once |
 
 ## Layout & rendering
@@ -85,7 +92,7 @@ _Last updated: 2026-10-19._
 | Compositor: clipping, layers, opacity, modal dimming | ✅ | 90 | full-frame paint + diff (~2 ms per frame at 1000 widgets, release build) |
 | Content markup (`[b red on $panel]`, `[/]`, `\[`) | ✅ | 95 | tags with unknown style words (`[foo]`, `[on $unknown]`) are kept with no effect, as in Textual; Python Rich `Text` keeps its styles (theme names such as `repr.str` are resolved, as Textual does) |
 | Unicode cell widths (CJK, emoji, ZWJ) | ✅ | 90 | |
-| Rich renderables (tables, syntax, panels) | 🟡 | 80 | Rust: `rustual::renderables` ports rich 15's `Table` (columns, ratios, sections, footers, row styles, title/caption, grids, every `rich.box` style), `Panel`, `Columns`, `Padding`, `Group` and `Syntax` (keyword highlighter + TextArea themes; line numbers, highlighted lines, word wrap, padding, dedent), checked line by line against rich's output (`scripts/rich_golden.py`); shown with `Static::renderable` (auto width = rich's measurement) and `RichLog::write_renderable`. Not ported: `Syntax` indent guides / line ranges, other rich renderables (`Rule`, `Tree`, `Layout`, `Progress`, ...). Python: any Rich renderable via the `rich` package in `Static`, `render()` and `RichLog` |
+| Rich renderables (tables, syntax, panels) | 🟡 | 80 | Rust: `rustual::renderables` ports rich 15's `Table` (columns, ratios, sections, footers, row styles, title/caption, grids, every `rich.box` style), `Panel`, `Columns`, `Padding`, `Group` and `Syntax` (keyword highlighter + TextArea themes; line numbers, highlighted lines, word wrap, padding, dedent), checked line by line against rich's output (`scripts/rich_golden.py`); shown with `Static::renderable` (auto width = rich's measurement) and `RichLog::write_renderable`. Python: auto width from the renderable's `__rich_measure__`, as Textual's `measure` (may be wider than the container). Not ported: `Syntax` indent guides / line ranges, other rich renderables (`Rule`, `Tree`, `Layout`, `Progress`, ...). Python: any Rich renderable via the `rich` package in `Static`, `render()` and `RichLog` |
 
 ## Widgets
 
@@ -94,13 +101,13 @@ _Last updated: 2026-10-19._
 | Static | ✅ | 95 | markup / plain / Text content, Rich-style renderables (`Static::renderable`, `update_renderable`), `update` |
 | Label | ✅ | 95 | variants via classes |
 | Button | ✅ | 95 | variants, flat, action, active effect |
-| Input | ✅ | 90 | password, restrict (char predicate or whole-value `restrict_value`), max length, integer/number, selection; validators (`validation`), `validate_on`, `valid_empty`, `validation_result` on Changed / Submitted / Blurred; no suggester |
+| Input | ✅ | 95 | password, restrict (char predicate or whole-value `restrict_value`), max length, integer/number, selection; validators (`validation`), `validate_on`, `valid_empty`, `validation_result` on Changed / Submitted / Blurred; completion suggestions (`Suggester`, `SuggestFromList`; faded, `right` accepts) |
 | MaskedInput | ✅ | 95 | full template engine (`A a N n X x 9 0 D d # H h B b`, case, escapes, blank char), validity classes; template as an implicit validator plus `validators=` / `validate_on` / `valid_empty` |
 | TextArea | 🟡 | 80 | editing, selection (keys/mouse drag/double+triple click), undo/redo batching, soft wrap, line numbers, themes (css/monokai/dracula/vscode_dark/github_light), bracket matching, read-only, placeholder; no tree-sitter (simple per-line keyword highlighter for python/rust/js/json/toml), no suggestions; copy/cut use the OSC 52 clipboard |
 | Checkbox / ToggleButton | ✅ | 95 | |
 | RadioButton / RadioSet | ✅ | 95 | |
 | Switch | ✅ | 95 | slides over 0.3s |
-| Select | ✅ | 85 | dropdown via a transparent modal screen; type-to-search |
+| Select | ✅ | 88 | dropdown via a transparent overlay screen owned by the Select (focus-within like Textual), padded options; type-to-search |
 | SelectionList | ✅ | 90 | generic values, toggle/select/deselect (all), typed messages; no separators |
 | OptionList | ✅ | 90 | |
 | ListView / ListItem | ✅ | 90 | |
@@ -113,7 +120,7 @@ _Last updated: 2026-10-19._
 | Collapsible | ✅ | 95 | |
 | Header | ✅ | 95 | shows the screen's own title / sub-title when set (Textual `Screen.title`); clock in local time with a strftime `time_format` (default `%X`; changeable at runtime, Python `Header(time_format=...)` / `header.time_format`), `clock_utc_offset` pins a fixed offset; icon opens the command palette |
 | Footer | ✅ | 92 | key labels as Textual's (`^q`, `del`, `shift+^p`); shows its own screen's bindings (also beneath a modal); Textual 8 order (focused widget → screen → app); `^p palette` key docked right (`show_command_palette`); click replays the key; binding groups (`Binding::group(BindingGroup)`, compact groups) |
-| Log | ✅ | 90 | |
+| Log | ✅ | 95 | `highlight` uses the Rich `ReprHighlighter` port (as RichLog) |
 | RichLog | ✅ | 90 | `highlight(true)`: Rich `ReprHighlighter` port (`pretty::tokenize_text`), ANSI-theme colors at write time; `write_renderable` renders tables / panels / syntax once at write time (measured width, shrunk to the region, at least `min_width`; `write_renderable_with` for `width` / `expand`), as Textual does; no custom highlighter object |
 | ProgressBar | ✅ | 95 | ETA, indeterminate, gradients |
 | LoadingIndicator | ✅ | 95 | used by the `loading` overlay |
@@ -138,24 +145,24 @@ See [`docs/python-bindings.md`](docs/python-bindings.md).
 | Feature | Status | % | Notes |
 |---|---|---|---|
 | App lifecycle | ✅ | 85 | `run()` with GIL released (returns `exit()` value), `run_async`, `run_test` + `Pilot`; handler exceptions exit cleanly and re-raise; measured 54% of `App`'s public names: no `save_screenshot` / `export_screenshot`, `suspend`, `simulate_key`, `get_widget_at`, `refresh_css`, `unregister_theme` |
-| Widget API | 🟡 | 80 | compose (incl. `with` blocks), render (markup / Content / Rich renderables), DEFAULT_CSS, BINDINGS + `bind()`, queries + `getters` (`query_one`, `child_by_id`, `app`), classes, styles (write), `rich_style` / `get_component_rich_style` (partial, default), `data_bind`, `set_reactive`, display/visible/disabled/loading, mount/remove/recompose, focus, scrolling, timers, `animate()`, `log` (to `TEXTUAL_LOG` and Python `logging`); measured 43% of `Widget`'s public names: missing `render_line` / `render_lines`, `move_child` / `sort_children`, `query_one_optional` / `query_ancestor`, `first_child` / `siblings`, `scroll_to_region`, `BORDER_TITLE` / `BORDER_SUBTITLE` class vars, `allow_focus*`, text selection, and many internals |
+| Widget API | 🟡 | 80 | compose (incl. `with` blocks), render (markup / Content / Rich renderables), DEFAULT_CSS, BINDINGS + `bind()`, queries + `getters` (`query_one`, `child_by_id`, `app`), classes, styles (write, and read as Textual: own rules + inline in Textual's types, `has_rule`; measured 72% of `RenderStyles`' public names, missing mostly internals such as `auto_*`, `rich_style`, `merge_rules`), `rich_style` / `get_component_rich_style` (partial, default), `data_bind`, `set_reactive`, display/visible/disabled/loading, mount/remove/recompose, focus, scrolling, timers, `animate()`, `anchor()` / `release_anchor()`, `with_tooltip`, `log` (to `TEXTUAL_LOG` and Python `logging`); measured 47% of `Widget`'s public names: missing `render_line` / `render_lines`, `move_child` / `sort_children`, `query_one_optional` / `query_ancestor`, `first_child` / `siblings`, `scroll_to_region`, `BORDER_TITLE` / `BORDER_SUBTITLE` class vars, `allow_focus*`, text selection, and many internals |
 | Reactivity | ✅ | 90 | reactive/var with watch/validate/compute, init, always_update, layout, recompose, toggle_class, `watch()` |
 | Messages & events | ✅ | 92 | custom messages (incl. `@dataclass` ones), thread-safe non-blocking `post_message`, bubbling, stop/prevent_default, `@on` with selectors, MRO dispatch, `key_*` methods, mouse/focus/enter/leave/resize/paste, `DescendantFocus` / `DescendantBlur`, `ScreenResume` / `ScreenSuspend` |
-| Screens & modes | ✅ | 86 | Screen/ModalScreen, dismiss + callback, `push_screen_wait`, SCREENS/MODES, screen CSS, `AUTO_FOCUS` (app and screen), `title` / `sub_title` (`TITLE` / `SUB_TITLE`), `COMMANDS`, `HORIZONTAL_BREAKPOINTS` / `VERTICAL_BREAKPOINTS`, `is_active`, `focus_next` / `focus_previous`; no `add_mode` / `remove_mode` / `get_screen_stack`, no `active_bindings` |
+| Screens & modes | ✅ | 88 | Screen/ModalScreen, dismiss + callback, `push_screen_wait`, SCREENS/MODES, screen CSS, `AUTO_FOCUS` (app and screen), `title` / `sub_title` (`TITLE` / `SUB_TITLE`), `COMMANDS`, `HORIZONTAL_BREAKPOINTS` / `VERTICAL_BREAKPOINTS`, `is_active`, `focus_next` / `focus_previous`, `maximize` / `minimize` / `maximized`, `can_view_entire` / `can_view_partial`; no `add_mode` / `remove_mode` / `get_screen_stack`, no `active_bindings` |
 | Workers & async | ✅ | 95 | async handlers/workers on an app-thread asyncio loop, woken when its next timer is due and (Linux) as soon as I/O is ready (elsewhere pending tasks are polled every 10 ms); thread workers; widget calls from threads auto-marshalled; `post_message` from threads never waits; `call_from_thread` awaits async callbacks (raises on the app thread, as in Textual); workers cancelled when their widget is removed |
 | Themes, validation | ✅ | 95 | `Theme` (incl. `ansi=`) / `register_theme`, `App(ansi_color=...)`, `app.ansi_color` / `native_ansi_color` / `no_color`; `rustual.validation` (Textual's module, checked against Textual goldens); Input `restrict` regex |
 | Bindings | ✅ | 90 | `BINDINGS` (tuples / `Binding`), MRO merge, `check_action` / `refresh_bindings` |
 | Built-in widgets | ✅ | 85 | every built-in widget is bound except `Tooltip` (see below) |
 | Packaging | ✅ | 90 | `rustual-py` on PyPI (`pip install rustual-py`, `uvx rustual-py`): abi3 wheels (CPython 3.10+) for manylinux_2_28 / musllinux_1_2 x86_64, Windows x86_64, macOS universal2 + sdist, also on GitHub releases; Rust crates on crates.io |
-| Textual helper modules | 🟡 | 70 | `rustual.color` (Color, Gradient), `renderables.gradient` (LinearGradient, VerticalGradient), `highlight` (Pygments, theme-aware), `signal`, `widget.prevent()`, `auto_refresh`, `App.current_theme` / `theme_changed_signal`, `command` (`Provider`, `Hit`, `DiscoveryHit`, `SimpleProvider`, `CommandPalette`), `fuzzy.Matcher`, `system_commands`, `getters`, `lazy` (`Lazy` / `Reveal` mount at once), `cache` (`LRUCache`, `FIFOCache`), `design.ColorSystem`, `theme.BUILTIN_THEMES`, `markup.escape`, `types`, `errors`, `dom`, `timer`, `notifications`, `geometry.clamp`, `_color_constants`; app `get_system_commands` / `SystemCommand`, `search_commands`, `clear_notifications`, `set_keymap` / `update_keymap`, `get_key_display`, `InvalidThemeError`; measured 57% of module names: `strip`, `style`, `suggester`, `keys`, `actions`, `notifications` are missing, `markup` / `design` / `color` partial |
-| Not yet | ❌ | 0 | `render_line` / `Strip` (Line API), `App.suspend`, `App.active_bindings`, custom TextArea themes (`TextAreaTheme`), Input `Suggester`, `textual.style`, devtools console, inline mode |
+| Textual helper modules | 🟡 | 70 | `rustual.color` (Color, Gradient), `renderables.gradient` (LinearGradient, VerticalGradient), `highlight` (Pygments, theme-aware), `signal`, `widget.prevent()`, `auto_refresh`, `App.current_theme` / `theme_changed_signal`, `command` (`Provider`, `Hit`, `DiscoveryHit`, `SimpleProvider`, `CommandPalette`), `fuzzy.Matcher`, `system_commands`, `getters`, `lazy` (`Lazy` / `Reveal` mount at once), `cache` (`LRUCache`, `FIFOCache`), `design.ColorSystem`, `theme.BUILTIN_THEMES`, `markup.escape`, `types`, `errors`, `dom`, `timer`, `notifications`, `geometry` (Textual's own module), `suggester`, `_color_constants`; app `get_system_commands` / `SystemCommand`, `search_commands`, `clear_notifications`, `set_keymap` / `update_keymap`, `get_key_display`, `InvalidThemeError`; measured 60% of module names: `strip`, `style`, `keys`, `actions`, `notifications` are missing, `markup` / `design` / `color` partial |
+| Not yet | ❌ | 0 | `render_line` / `Strip` (Line API), `App.suspend`, `App.active_bindings`, custom TextArea themes (`TextAreaTheme`), `textual.style`, devtools console, inline mode |
 
 Python widget coverage (gaps vs Textual's Python API; the Rust widget's own gaps are listed above).
 "Names" is the measured share of the widget's own public API (`scripts/api_coverage.py`).
 
 | Widget(s) | % | Names | Gaps |
 |---|---|---|---|
-| Static, Label, Button, Input, MaskedInput | 80 | 100 / 100 / 78 / 55 / 56% | Input `suggester`, `max_length` / `cursor_at_start` / `cursor_at_end` / `delete_selection`, `compact`; Button `compact` / `flat`; MaskedInput lacks insert/delete/replace/selection setters |
+| Static, Label, Button, Input, MaskedInput | 82 | 100 / 100 / 78 / 58 / 59% | Input `max_length` / `cursor_at_start` / `cursor_at_end` / `delete_selection`, `compact`; Button `compact` / `flat`; MaskedInput lacks insert/delete/replace/selection setters |
 | Checkbox, RadioButton, RadioSet, Switch | 85 | 100% | `value` is a property, not a reactive (no `watch_value` in subclasses) |
 | Select, SelectionList, OptionList | 88 | 100 / 95 / 92% | `Option.disabled` must be changed via enable/disable methods; Select `type_to_search` always on |
 | DataTable | 85 | 91% | `get_cell` returns plain values (Rich `Text` as markup); no per-row height/label updates |

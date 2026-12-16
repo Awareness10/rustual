@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any, ClassVar, Generic, TypeVar
 
 from ._bridge import native
+from .geometry import Region
 from .widget import _NATIVE_CLASSES, AwaitComplete, Widget, _invoke, _widget_for
 
 ScreenResultType = TypeVar("ScreenResultType")
@@ -106,7 +107,8 @@ class Screen(Widget, Generic[ScreenResultType]):
 
     @property
     def focused(self) -> Widget | None:
-        node = native.focused()
+        # Per screen: a screen under another keeps the widget it had focused (as in Textual).
+        node = native.focus_for(self._node) if self.is_mounted else None
         if node is None:
             return None
         widget = _widget_for(node)
@@ -127,6 +129,46 @@ class Screen(Widget, Generic[ScreenResultType]):
         if callback is not None:
             _invoke(callback, result)
         return AwaitComplete()
+
+    # -- maximize ------------------------------------------------------------------------
+
+    @property
+    def maximized(self) -> Widget | None:
+        """The maximized widget, if any."""
+        if not self.is_mounted:
+            return None
+        node = native.maximized(self._node)
+        return None if node is None else _widget_for(node)
+
+    @property
+    def is_maximized(self) -> bool:
+        """Is a widget maximized on this screen?"""
+        return self.maximized is not None
+
+    def maximize(self, widget: Widget, container: bool = True) -> bool:
+        """Maximize ``widget`` (or, with ``container``, its nearest ancestor that allows it).
+
+        Returns:
+            ``True`` if a widget was maximized.
+        """
+        return bool(native.maximize(widget._node, container))
+
+    def minimize(self) -> None:
+        """Restore the maximized widget to its normal place."""
+        native.maximize(None)
+
+    # -- visibility ----------------------------------------------------------------------
+
+    def can_view_entire(self, widget: Widget) -> bool:
+        """Is all of ``widget`` within the visible part of the screen?"""
+        if not widget.is_mounted:
+            return False
+        region = widget.region
+        return bool(region) and Region(*native.region(widget._node, "clip")) == region
+
+    def can_view_partial(self, widget: Widget) -> bool:
+        """Is any part of ``widget`` within the visible part of the screen?"""
+        return widget.is_mounted and bool(Region(*native.region(widget._node, "clip")))
 
     def action_dismiss(self, result: Any = None) -> None:
         self.dismiss(result)

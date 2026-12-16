@@ -41,6 +41,19 @@ pub fn matches(node: Node, selector: &str) -> PyResult<bool> {
     with_dom(|dom| Ok(dom.contains(n(node)) && sel.matches(dom.node_ref(n(node)))))
 }
 
+/// Whether `node` has the pseudo class `name` (`focus`, `hover`, `disabled`, ...).
+#[pyfunction]
+pub fn has_pseudo_class(node: Node, name: &str) -> PyResult<bool> {
+    use rustual::css::SelectorNode;
+    with_dom(|dom| Ok(dom.contains(n(node)) && dom.node_ref(n(node)).has_pseudo_class(name)))
+}
+
+/// The focused widget as seen from `node`'s screen (a screen under another keeps its focus).
+#[pyfunction]
+pub fn focus_for(node: Node) -> PyResult<Option<Node>> {
+    with_dom(|dom| Ok(dom.focus_for(n(node)).map(node_to_int)))
+}
+
 /// The Python object mounted at `node`, or `None` for nodes created by Rust widgets.
 #[pyfunction]
 pub fn node_object(py: Python<'_>, node: Node) -> PyResult<Option<Py<PyAny>>> {
@@ -194,6 +207,337 @@ pub fn computed_style(node: Node, prop: &str) -> PyResult<Option<String>> {
     })
 }
 
+/// The value of CSS property `prop` (`_` or `-`) as the widget's own rules and inline styles set
+/// it (Textual's `styles.<prop>`: inherited values don't count), as plain Python values for
+/// `Styles.__getattr__` to wrap; `None` when unset (or not a property).
+#[pyfunction]
+pub fn style_value(py: Python<'_>, node: Node, prop: &str) -> PyResult<Option<Py<PyAny>>> {
+    with_dom(|dom| match dom.get(n(node)) {
+        Some(nd) => Ok(style_entry(py, &nd.styles, nd.inherited, prop)?.map(|v| v.unbind())),
+        None => Ok(None),
+    })
+}
+
+/// Like [`style_value`] for inline CSS (`"width: 5; color: red"`) not yet applied to a node
+/// (a widget's `styles` before it is mounted). Declarations that don't parse (e.g. a theme
+/// variable, which needs an app) are skipped.
+#[pyfunction]
+pub fn parse_style_value(py: Python<'_>, css: &str, prop: &str) -> PyResult<Option<Py<PyAny>>> {
+    let mut st = rustual::css::Styles::default();
+    for decl in css.split(';').filter(|d| !d.trim().is_empty()) {
+        if let Ok(parsed) = rustual::css::Styles::parse_inline(decl) {
+            st.merge(&parsed);
+        }
+    }
+    Ok(style_entry(py, &st, 0, prop)?.map(|v| v.unbind()))
+}
+
+/// Property `prop` of `st` as plain Python values (see [`style_value`]); `inherited` masks
+/// the inherited properties the node doesn't set itself.
+fn style_entry<'py>(
+    py: Python<'py>,
+    st: &rustual::css::Styles,
+    inherited: u16,
+    prop: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    use rustual::css::*;
+    use rustual::render::{BorderKind, Color, Style};
+
+    fn color<'py>(py: Python<'py>, c: &Color) -> PyResult<Bound<'py, PyAny>> {
+        Ok((c.r, c.g, c.b, c.a, c.ansi).into_pyobject(py)?.into_any())
+    }
+    fn color_value<'py>(py: Python<'py>, c: &ColorValue) -> PyResult<Bound<'py, PyAny>> {
+        match c {
+            ColorValue::Color(c) => color(py, c),
+            ColorValue::Auto(a) => Ok(("auto", *a).into_pyobject(py)?.into_any()),
+        }
+    }
+    fn scalar<'py>(py: Python<'py>, s: &Scalar) -> PyResult<Bound<'py, PyAny>> {
+        let unit = match s.unit {
+            Unit::Cells => "",
+            Unit::Fraction => "fr",
+            Unit::Percent => "%",
+            Unit::Width => "w",
+            Unit::Height => "h",
+            Unit::ViewWidth => "vw",
+            Unit::ViewHeight => "vh",
+            Unit::Auto => "auto",
+        };
+        Ok((s.value, unit).into_pyobject(py)?.into_any())
+    }
+    fn scalars<'py>(py: Python<'py>, v: &[Scalar]) -> PyResult<Bound<'py, PyAny>> {
+        let items = v
+            .iter()
+            .map(|s| scalar(py, s))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(pyo3::types::PyTuple::new(py, items)?.into_any())
+    }
+    fn edge<'py>(py: Python<'py>, e: &BorderEdge) -> PyResult<Bound<'py, PyAny>> {
+        let kind = match e.kind {
+            BorderKind::None => "",
+            k => k.name(),
+        };
+        Ok((kind, color(py, &e.color)?).into_pyobject(py)?.into_any())
+    }
+    fn text_style<'py>(py: Python<'py>, s: &Style) -> PyResult<Bound<'py, PyAny>> {
+        let d = pyo3::types::PyDict::new(py);
+        for (name, v) in [
+            ("bold", s.bold),
+            ("dim", s.dim),
+            ("italic", s.italic),
+            ("underline", s.underline),
+            ("strike", s.strike),
+            ("reverse", s.reverse),
+            ("blink", s.blink),
+        ] {
+            if let Some(v) = v {
+                d.set_item(name, v)?;
+            }
+        }
+        Ok(d.into_any())
+    }
+    fn s<'py>(py: Python<'py>, v: &str) -> PyResult<Bound<'py, PyAny>> {
+        Ok(v.into_pyobject(py)?.into_any())
+    }
+    fn h(v: AlignH) -> &'static str {
+        match v {
+            AlignH::Left => "left",
+            AlignH::Center => "center",
+            AlignH::Right => "right",
+        }
+    }
+    fn v(a: AlignV) -> &'static str {
+        match a {
+            AlignV::Top => "top",
+            AlignV::Middle => "middle",
+            AlignV::Bottom => "bottom",
+        }
+    }
+
+    let prop = prop.replace('_', "-");
+    {
+        // Inherited properties the node doesn't set itself are unset (Textual reports defaults).
+        if let Some(i) = INHERITED_PROPERTIES.iter().position(|p| *p == prop) {
+            if inherited & (1 << i) != 0 {
+                return Ok(None);
+            }
+        }
+        macro_rules! get {
+            ($field:expr, |$x:ident| $conv:expr) => {
+                match &$field {
+                    Some($x) => Some($conv?),
+                    None => None,
+                }
+            };
+        }
+        let value: Option<Bound<'_, PyAny>> = match prop.as_str() {
+            "display" => get!(st.display, |x| s(
+                py,
+                match x {
+                    Display::None => "none",
+                    Display::Block => "block",
+                }
+            )),
+            "visibility" => get!(st.visibility, |x| s(
+                py,
+                match x {
+                    Visibility::Hidden => "hidden",
+                    Visibility::Visible => "visible",
+                }
+            )),
+            "layout" => get!(st.layout, |x| s(
+                py,
+                match x {
+                    LayoutKind::Vertical => "vertical",
+                    LayoutKind::Horizontal => "horizontal",
+                    LayoutKind::Grid => "grid",
+                    LayoutKind::Stream => "stream",
+                }
+            )),
+            "position" => get!(st.position, |x| s(
+                py,
+                match x {
+                    Position::Relative => "relative",
+                    Position::Absolute => "absolute",
+                }
+            )),
+            "width" => get!(st.width, |x| scalar(py, x)),
+            "height" => get!(st.height, |x| scalar(py, x)),
+            "min-width" => get!(st.min_width, |x| scalar(py, x)),
+            "min-height" => get!(st.min_height, |x| scalar(py, x)),
+            "max-width" => get!(st.max_width, |x| scalar(py, x)),
+            "max-height" => get!(st.max_height, |x| scalar(py, x)),
+            "box-sizing" => get!(st.box_sizing, |x| s(
+                py,
+                match x {
+                    BoxSizing::BorderBox => "border-box",
+                    BoxSizing::ContentBox => "content-box",
+                }
+            )),
+            "margin" => get!(st.margin, |x| (x.top, x.right, x.bottom, x.left)
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "padding" => get!(st.padding, |x| (x.top, x.right, x.bottom, x.left)
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "border-top" => get!(st.border_top, |x| edge(py, x)),
+            "border-right" => get!(st.border_right, |x| edge(py, x)),
+            "border-bottom" => get!(st.border_bottom, |x| edge(py, x)),
+            "border-left" => get!(st.border_left, |x| edge(py, x)),
+            "outline-top" => get!(st.outline_top, |x| edge(py, x)),
+            "outline-right" => get!(st.outline_right, |x| edge(py, x)),
+            "outline-bottom" => get!(st.outline_bottom, |x| edge(py, x)),
+            "outline-left" => get!(st.outline_left, |x| edge(py, x)),
+            "border-title-align" => get!(st.border_title_align, |x| s(py, h(*x))),
+            "border-subtitle-align" => get!(st.border_subtitle_align, |x| s(py, h(*x))),
+            "border-title-color" => get!(st.border_title_color, |x| color_value(py, x)),
+            "border-subtitle-color" => get!(st.border_subtitle_color, |x| color_value(py, x)),
+            "border-title-background" => get!(st.border_title_background, |x| color(py, x)),
+            "border-subtitle-background" => {
+                get!(st.border_subtitle_background, |x| color(py, x))
+            }
+            "border-title-style" => get!(st.border_title_style, |x| text_style(py, x)),
+            "border-subtitle-style" => get!(st.border_subtitle_style, |x| text_style(py, x)),
+            "color" => get!(st.color, |x| color_value(py, x)),
+            "background" => get!(st.background, |x| color(py, x)),
+            "background-tint" => get!(st.background_tint, |x| color(py, x)),
+            "tint" => get!(st.tint, |x| color(py, x)),
+            "hatch" => match &st.hatch {
+                Some(x) if x.is_active() => Some(
+                    (x.character.to_string(), color(py, &x.color)?)
+                        .into_pyobject(py)?
+                        .into_any(),
+                ),
+                _ => None,
+            },
+            "keyline" => get!(st.keyline, |x| {
+                let line = match x.line {
+                    KeylineType::None => "none",
+                    KeylineType::Thin => "thin",
+                    KeylineType::Heavy => "heavy",
+                    KeylineType::Double => "double",
+                };
+                (line, color(py, &x.color)?)
+                    .into_pyobject(py)
+                    .map(|o| o.into_any())
+            }),
+            "opacity" => get!(st.opacity, |x| x.into_pyobject(py).map(|o| o.into_any())),
+            "text-opacity" => get!(st.text_opacity, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "line-pad" => get!(st.line_pad, |x| x.into_pyobject(py).map(|o| o.into_any())),
+            "text-style" => get!(st.text_style, |x| text_style(py, x)),
+            "text-align" => get!(st.text_align, |x| s(
+                py,
+                match x {
+                    TextAlign::Start => "start",
+                    TextAlign::End => "end",
+                    TextAlign::Left => "left",
+                    TextAlign::Center => "center",
+                    TextAlign::Right => "right",
+                    TextAlign::Justify => "justify",
+                }
+            )),
+            "text-wrap" => get!(st.text_wrap, |x| s(
+                py,
+                match x {
+                    TextWrap::Wrap => "wrap",
+                    TextWrap::NoWrap => "nowrap",
+                }
+            )),
+            "text-overflow" => get!(st.text_overflow, |x| s(
+                py,
+                match x {
+                    TextOverflowKind::Fold => "fold",
+                    TextOverflowKind::Clip => "clip",
+                    TextOverflowKind::Ellipsis => "ellipsis",
+                }
+            )),
+            "content-align-horizontal" => get!(st.content_align_horizontal, |x| s(py, h(*x))),
+            "content-align-vertical" => get!(st.content_align_vertical, |x| s(py, v(*x))),
+            "align-horizontal" => get!(st.align_horizontal, |x| s(py, h(*x))),
+            "align-vertical" => get!(st.align_vertical, |x| s(py, v(*x))),
+            "dock" => get!(st.dock, |x| s(
+                py,
+                match x {
+                    Dock::Top => "top",
+                    Dock::Right => "right",
+                    Dock::Bottom => "bottom",
+                    Dock::Left => "left",
+                }
+            )),
+            "offset-x" => get!(st.offset_x, |x| scalar(py, x)),
+            "offset-y" => get!(st.offset_y, |x| scalar(py, x)),
+            "layer" => get!(st.layer, |x| s(py, x)),
+            "layers" => get!(st.layers, |x| pyo3::types::PyTuple::new(py, x)
+                .map(|t| t.into_any())),
+            "overflow-x" | "overflow-y" => {
+                let o = if prop == "overflow-x" {
+                    &st.overflow_x
+                } else {
+                    &st.overflow_y
+                };
+                get!(o, |x| s(
+                    py,
+                    match x {
+                        Overflow::Hidden => "hidden",
+                        Overflow::Auto => "auto",
+                        Overflow::Scroll => "scroll",
+                    }
+                ))
+            }
+            "scrollbar-gutter" => get!(st.scrollbar_gutter, |x| s(
+                py,
+                match x {
+                    ScrollbarGutter::Auto => "auto",
+                    ScrollbarGutter::Stable => "stable",
+                }
+            )),
+            "scrollbar-size-vertical" => get!(st.scrollbar_size_vertical, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "scrollbar-size-horizontal" => get!(st.scrollbar_size_horizontal, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "scrollbar-color" => get!(st.scrollbar_color, |x| color(py, x)),
+            "scrollbar-color-hover" => get!(st.scrollbar_color_hover, |x| color(py, x)),
+            "scrollbar-color-active" => get!(st.scrollbar_color_active, |x| color(py, x)),
+            "scrollbar-background" => get!(st.scrollbar_background, |x| color(py, x)),
+            "scrollbar-background-hover" => get!(st.scrollbar_background_hover, |x| color(py, x)),
+            "scrollbar-background-active" => {
+                get!(st.scrollbar_background_active, |x| color(py, x))
+            }
+            "scrollbar-corner-color" => get!(st.scrollbar_corner_color, |x| color(py, x)),
+            "grid-size-columns" => get!(st.grid_size_columns, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "grid-size-rows" => get!(st.grid_size_rows, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "grid-columns" => get!(st.grid_columns, |x| scalars(py, x)),
+            "grid-rows" => get!(st.grid_rows, |x| scalars(py, x)),
+            "grid-gutter-horizontal" => get!(st.grid_gutter_horizontal, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "grid-gutter-vertical" => get!(st.grid_gutter_vertical, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "column-span" => get!(st.column_span, |x| x
+                .into_pyobject(py)
+                .map(|o| o.into_any())),
+            "row-span" => get!(st.row_span, |x| x.into_pyobject(py).map(|o| o.into_any())),
+            "link-color" => get!(st.link_color, |x| color_value(py, x)),
+            "link-background" => get!(st.link_background, |x| color(py, x)),
+            "link-color-hover" => get!(st.link_color_hover, |x| color_value(py, x)),
+            "link-background-hover" => get!(st.link_background_hover, |x| color(py, x)),
+            "link-style" => get!(st.link_style, |x| text_style(py, x)),
+            "link-style-hover" => get!(st.link_style_hover, |x| text_style(py, x)),
+            _ => None,
+        };
+        Ok(value)
+    }
+}
+
 #[pyfunction]
 pub fn set_disabled(node: Node, disabled: bool) -> PyResult<()> {
     with_ctx(|ctx| {
@@ -337,6 +681,9 @@ pub fn region(node: Node, which: &str) -> PyResult<(i32, i32, i32, i32)> {
         };
         let r = match which {
             "content" => nd.layout.content_region,
+            // The visible part (empty when not displayed or scrolled out of view).
+            "clip" if !nd.layout.visible => rustual::Region::default(),
+            "clip" => nd.layout.clip,
             "virtual" => {
                 let v = nd.layout.virtual_size;
                 rustual::Region::new(0, 0, v.width, v.height)
@@ -372,6 +719,27 @@ pub fn scroll_to(node: Node, x: i32, y: i32) -> PyResult<()> {
         ctx.scroll_node_to(n(node), x, y);
         Ok(())
     })
+}
+
+#[pyfunction]
+pub fn anchor(node: Node, anchor: bool) -> PyResult<()> {
+    with_ctx(|ctx| {
+        ctx.anchor(n(node), anchor);
+        Ok(())
+    })
+}
+
+#[pyfunction]
+pub fn release_anchor(node: Node) -> PyResult<()> {
+    with_ctx(|ctx| {
+        ctx.release_anchor(n(node));
+        Ok(())
+    })
+}
+
+#[pyfunction]
+pub fn is_anchored(node: Node) -> PyResult<bool> {
+    with_dom(|dom| Ok(dom.get(n(node)).is_some_and(|x| x.anchored)))
 }
 
 #[pyfunction]
@@ -675,13 +1043,36 @@ pub fn switch_mode(name: &str) -> PyResult<()> {
 
 #[pyfunction]
 pub fn current_mode() -> PyResult<String> {
-    with_ctx(|ctx| Ok(ctx.current_mode().to_string()))
+    with_dom(|dom| Ok(dom.current_mode().to_string()))
 }
 
 #[pyfunction]
-pub fn maximize(node: Option<Node>) -> PyResult<bool> {
+pub fn is_scrolling(node: Node) -> PyResult<bool> {
+    with_ctx(|ctx| Ok(ctx.is_scrolling(n(node))))
+}
+
+/// Whether `node` may be maximized (Textual `Widget.allow_maximize`).
+#[pyfunction]
+pub fn allow_maximize(node: Node) -> PyResult<bool> {
+    with_dom(|dom| Ok(rustual::screens::allow_maximize(dom, n(node))))
+}
+
+#[pyfunction]
+pub fn maximized(screen: Node) -> PyResult<Option<Node>> {
+    with_dom(|dom| {
+        Ok(dom
+            .get(n(screen))
+            .and_then(|s| s.maximized)
+            .map(node_to_int))
+    })
+}
+
+#[pyfunction]
+#[pyo3(signature = (node, container = true))]
+pub fn maximize(node: Option<Node>, container: bool) -> PyResult<bool> {
     with_ctx(|ctx| {
         Ok(match node {
+            Some(id) if !container => ctx.maximize_exact(n(id)),
             Some(id) => ctx.maximize(n(id)),
             None => {
                 ctx.minimize();

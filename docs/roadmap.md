@@ -4,46 +4,24 @@ Where rustual is heading: full parity with Python Textual 8.2.8, and production 
 Per-feature status lives in [`features.md`](../features.md); releases follow
 [`RELEASING.md`](../RELEASING.md). Items are sized **S** (hours), **M** (a day) or **L** (several days).
 
-Latest release: **v0.6.0** on [PyPI](https://pypi.org/project/rustual-py/),
+Latest release: **v0.7.0** on [PyPI](https://pypi.org/project/rustual-py/),
 [crates.io](https://crates.io/crates/rustual) and [GitHub](https://github.com/Awareness10/rustual/releases).
 
 ## Next up
 
 Textual's own example apps run unchanged with only the imports swapped: 11 of the 15 are in the
 side-by-side `rustual-examples`, and `color_command` and `breakpoints` now pass in tests too (`dictionary`
-and `mother` need a web API / an LLM). Next, Textual's demo:
+and `mother` need a web API / an LLM). Textual's demo now runs too (see below).
 
 - [ ] **Example parity** (S): add `color_command`, `breakpoints` and `dictionary` to `rustual-examples`.
-- [ ] **Textual's demo** (L): run `python -m textual`'s `DemoApp` with the imports swapped; fix what it exposes.
-- [ ] **Real-terminal QA pass** (M): mouse, resize, true color, wide characters and performance in kitty,
-  WezTerm, Alacritty, GNOME Terminal, tmux and Windows Terminal (so far: headless, a pyte emulator, SVG
-  screenshots, and the side-by-side examples).
-
-## Releases & production readiness
-
-- [ ] **More wheel targets** (S): Linux aarch64 (manylinux + musllinux) and Windows arm64 in `release.yml`.
-- [ ] **Kitty keyboard protocol** (S): enable crossterm's keyboard enhancement flags where supported, so keys
-  like `ctrl+enter`, `shift+enter` and key releases are distinguishable.
-- [ ] **Windows support check** (S): the test suite passes on Windows in CI; still run the examples in a real
-  Windows terminal (suspend is unix-only).
-- [ ] **Public API review** (M): naming consistency (`get_value` vs `value`, builder vs setter patterns,
-  which methods take `ctx`), `#[non_exhaustive]` on public enums, hide internals that leaked as `pub`.
-- [ ] **Rustdoc pass** (M): a crate-level tutorial and docs on every public widget. Done: all doc examples
-  are compiled doc-tests (`no_run` only where they start a terminal) and `cargo doc` runs warning-free in
-  CI.
-- [ ] **Clipboard fallback** (S): copy now goes through the app (OSC 52 + per-app clipboard), but paste still
-  falls back to a process-global clipboard shared by Input/TextArea; remove the global so parallel tests
-  can't race.
-
-## Core
-
-- [ ] **Text selection & copy across widgets** (L): Textual's screen-wide mouse selection (`ALLOW_SELECT`,
-  `text_select_all`, `selection` component styles), copy via OSC 52.
-- [ ] **Inline mode** (L): `App.run(inline=True)` rendering below the prompt without the alternate screen.
-- [ ] **Devtools** (L): `textual console`-style log sink, `log()` API, DOM inspector.
-- [ ] **CSS hot reload** (S): watch `css_path` files and re-apply on change (Textual `--dev`).
-- [ ] **Unsupported CSS properties** (M): `keyline`, `constrain`, `overlay: screen` (would simplify
-  Select and the command palette), `expand`, `line-pad`, `pointer` (mouse cursor shapes via OSC 22).
+- [x] **Textual's demo** (L): `python -m textual`'s `DemoApp` runs with the imports swapped; the home,
+  projects, game, widgets and code screens match Textual's as text (and closely in SVG screenshots).
+  Left over: a few colors are off by a couple of units (disabled `Button` text), and `self.parent` inside an
+  `App`'s own `compose()` is the app, not the default screen.
+- [x] **Demo interactions** (M): maximize, tab switching, game start/moves, Select, theme switch and
+  the command palette match Textual cell for cell (per-screen focus, overlay owners, f64 colors,
+  `line-pad`, backgrounds from the ancestor chain).
+- [ ] **CSS leftovers** (S): `expand`, `pointer` (mouse cursor shapes via OSC 22).
 - [ ] **Snapshot testing** (M): SVG snapshot compare helper (`pilot.assert_snapshot("name")` storing
   baselines), like pytest-textual-snapshot.
 - [ ] **`@click` links** (S): `link-*-hover` styles; `@mouse.down` / `@mouse.up` handlers.
@@ -73,7 +51,6 @@ and `mother` need a web API / an LLM). Next, Textual's demo:
 - [ ] **Markdown** (M): streaming / incremental `append` (`MarkdownStream`), horizontal scrolling in code
   fences, custom block classes (`parser_factory`).
 - [ ] **DataTable** (S): re-measure row heights on column changes; wrap long cells in auto-height rows.
-- [ ] **Input** (S): `Suggester` (inline completion).
 - [ ] **Button** (S): the focus style (`b reverse`) should cover the padded label like Textual (an empty
   label shows one reversed cell; visible in `calculator` and `five_by_five`).
 - [ ] **Select** (S): render the dropdown as an overlay instead of a modal screen (after `overlay: screen`).
@@ -90,16 +67,20 @@ and `mother` need a web API / an LLM). Next, Textual's demo:
 
 ## Python bindings
 
-- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (58% of Textual's are
-  present); see also the per-widget notes in [`features.md`](../features.md) (e.g. TextArea `register_language`,
+- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (62% of module and 66%
+  of class names are present); see also the per-widget notes in [`features.md`](../features.md) (e.g. TextArea `register_language`,
   DataTable per-row updates, Tree label styling, reactive-style watchers on widget properties such as
   `Checkbox.value`, TabPane `Disabled`/`Enabled` messages).
 - [ ] **`render_line` / Line API** (M): Python `ScrollView` subclasses rendering strips per line.
-- [ ] **`styles` read access** (S): expose computed styles (currently write-only, plus display/visibility).
+- [x] **`styles` read access** (S): `widget.styles.<prop>` returns the widget's own value (CSS rules + inline,
+  not inherited) or Textual's default, in Textual's types (`Color`, `Scalar`, `Spacing`, `Edges`, ...).
 - [ ] **`App.suspend()`** (M): run another program in the terminal (`with app.suspend():`); the run loop must
   drop its input stream meanwhile, or crossterm's reader thread takes the program's keystrokes.
-- [ ] **Compatibility leftovers** (S each), from scanning popular Textual apps: `App.active_bindings`
-  (`ActiveBinding`), custom TextArea themes (`TextAreaTheme`, `register_theme`), Input `Suggester`,
+- [ ] **Compatibility leftovers** (S each), from `scripts/usage_coverage.py` (most used first):
+  `textual.strip.Strip` (see `render_line`), custom TextArea themes (`TextAreaTheme`, `register_theme`),
+  `Content.stylize`, `textual.scroll_view.ScrollView` subclasses, `App.active_bindings` (`ActiveBinding`),
+  `App.refresh_css`, `Color.from_rich_color`, `CommandPalette.Opened` / `Closed` / `OptionHighlighted`,
+  `Click.style`, `Matcher.fuzzy_search`, `Input.cursor_blink`, `from textual.app import events`,
   `textual.style.Style`, `MarkdownStream`.
 - [ ] **`App.save_screenshot` / `export_screenshot`** (S): Textual's screenshot methods are missing on the
   Python `App` (only the `screenshot` action and `pilot.export_svg()` exist).

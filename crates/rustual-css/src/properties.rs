@@ -1,21 +1,19 @@
 //! Declaration value parsing: maps `name: value` onto [`Styles`] fields
 //! (port of `textual/css/_styles_builder.py`).
 
-use crate::scalar::{Scalar, Unit};
+use crate::scalar::Scalar;
 use crate::styles::*;
 use rustual_render::{BorderKind, Color, Spacing, Style};
 
 /// Properties Textual supports that rustual does not model. Declarations of these are
 /// accepted and ignored so real Textual CSS loads without errors.
 pub const IGNORED_PROPERTIES: &[&str] = &[
-    "keyline",
     "pointer",
     "constrain",
     "constrain-x",
     "constrain-y",
     "overlay",
     "expand",
-    "line-pad",
     "split",
     "scrollbar-visibility",
 ];
@@ -129,8 +127,10 @@ impl Styles {
             "background-tint" => self.background_tint = Some(plain_color(name, t)?),
             "tint" => self.tint = Some(plain_color(name, t)?),
             "hatch" => self.hatch = Some(hatch(name, t)?),
+            "keyline" => self.keyline = Some(keyline(name, t)?),
             "opacity" => self.opacity = Some(fraction(name, t)?),
             "text-opacity" => self.text_opacity = Some(fraction(name, t)?),
+            "line-pad" => self.line_pad = Some(non_negative(name, one(name, t)?)?),
             "text-style" => self.text_style = Some(text_style(t)?),
             "text-align" => self.text_align = Some(enum_value(name, t, TEXT_ALIGN)?),
             "text-wrap" => self.text_wrap = Some(enum_value(name, t, TEXT_WRAP)?),
@@ -167,11 +167,11 @@ impl Styles {
                 let [x, y] = t else {
                     return Err(format!("'{name}' expects two values (x y)"));
                 };
-                self.offset_x = Some(axis_scalar(name, x, Unit::Width)?);
-                self.offset_y = Some(axis_scalar(name, y, Unit::Height)?);
+                self.offset_x = Some(axis_scalar(name, x)?);
+                self.offset_y = Some(axis_scalar(name, y)?);
             }
-            "offset-x" => self.offset_x = Some(axis_scalar(name, one(name, t)?, Unit::Width)?),
-            "offset-y" => self.offset_y = Some(axis_scalar(name, one(name, t)?, Unit::Height)?),
+            "offset-x" => self.offset_x = Some(axis_scalar(name, one(name, t)?)?),
+            "offset-y" => self.offset_y = Some(axis_scalar(name, one(name, t)?)?),
             "layer" => self.layer = Some(one(name, t)?.trim_matches('"').to_string()),
             "layers" => {
                 self.layers = Some(t.iter().map(|s| s.trim_matches('"').to_string()).collect())
@@ -230,8 +230,8 @@ impl Styles {
             },
             "grid-size-columns" => self.grid_size_columns = Some(positive(name, one(name, t)?)?),
             "grid-size-rows" => self.grid_size_rows = Some(positive(name, one(name, t)?)?),
-            "grid-columns" => self.grid_columns = Some(scalar_list(name, t, Unit::Width)?),
-            "grid-rows" => self.grid_rows = Some(scalar_list(name, t, Unit::Height)?),
+            "grid-columns" => self.grid_columns = Some(scalar_list(name, t)?),
+            "grid-rows" => self.grid_rows = Some(scalar_list(name, t)?),
             "grid-gutter" => match t {
                 // Textual: first value → grid_gutter_horizontal, second → grid_gutter_vertical.
                 [v] => {
@@ -254,10 +254,10 @@ impl Styles {
             "column-span" => self.column_span = Some(positive(name, one(name, t)?)?),
             "row-span" => self.row_span = Some(positive(name, one(name, t)?)?),
 
-            "link-color" => self.link_color = Some(plain_color(name, t)?),
+            "link-color" => self.link_color = Some(color_value(name, t, true)?),
             "link-background" => self.link_background = Some(plain_color(name, t)?),
             "link-style" => self.link_style = Some(text_style(t)?),
-            "link-color-hover" => self.link_color_hover = Some(plain_color(name, t)?),
+            "link-color-hover" => self.link_color_hover = Some(color_value(name, t, true)?),
             "link-background-hover" => self.link_background_hover = Some(plain_color(name, t)?),
             "link-style-hover" => self.link_style_hover = Some(text_style(t)?),
 
@@ -497,19 +497,14 @@ fn scalar(name: &str, t: &[&str]) -> Result<Scalar, String> {
         .map_err(|e| format!("'{name}': {e}"))
 }
 
-/// Scalars where `%` resolves against a specific axis (Textual's `percent_unit`).
-fn axis_scalar(name: &str, s: &str, percent_unit: Unit) -> Result<Scalar, String> {
-    let mut v: Scalar = s.parse().map_err(|e| format!("'{name}': {e}"))?;
-    if v.unit == Unit::Percent {
-        v.unit = percent_unit;
-    }
-    Ok(v)
+/// A scalar of `offset` or a grid track. `%` stays `Percent`, as in Textual (`styles.offset.x`
+/// reports it); layout resolves it along the property's axis.
+fn axis_scalar(name: &str, s: &str) -> Result<Scalar, String> {
+    s.parse().map_err(|e| format!("'{name}': {e}"))
 }
 
-fn scalar_list(name: &str, t: &[&str], percent_unit: Unit) -> Result<Vec<Scalar>, String> {
-    t.iter()
-        .map(|s| axis_scalar(name, s, percent_unit))
-        .collect()
+fn scalar_list(name: &str, t: &[&str]) -> Result<Vec<Scalar>, String> {
+    t.iter().map(|s| axis_scalar(name, s)).collect()
 }
 
 fn spacing(name: &str, t: &[&str]) -> Result<Spacing, String> {
@@ -535,16 +530,16 @@ fn set_edge(mut s: Spacing, name: &str, v: i32) -> Spacing {
     s
 }
 
-fn percent(s: &str) -> Option<f32> {
-    s.strip_suffix('%')?.parse::<f32>().ok().map(|v| v / 100.0)
+fn percent(s: &str) -> Option<f64> {
+    s.strip_suffix('%')?.parse::<f64>().ok().map(|v| v / 100.0)
 }
 
 /// `0.5` or `50%`, clamped to 0..1.
-fn fraction(name: &str, t: &[&str]) -> Result<f32, String> {
+fn fraction(name: &str, t: &[&str]) -> Result<f64, String> {
     let s = one(name, t)?;
     let v = match percent(s) {
         Some(v) => v,
-        None => s.parse::<f32>().map_err(|_| {
+        None => s.parse::<f64>().map_err(|_| {
             format!("invalid value {s:?} for '{name}'; expected a number or percentage")
         })?,
     };
@@ -634,6 +629,43 @@ fn hatch(name: &str, t: &[&str]) -> Result<Hatch, String> {
         color = color.multiply_alpha(a.clamp(0.0, 1.0));
     }
     Ok(Hatch { character, color })
+}
+
+/// `[none|thin|heavy|double] [<color>] [<alpha>%]` in any order (Textual `process_keyline`:
+/// the style defaults to `none` and the color to green).
+fn keyline(name: &str, t: &[&str]) -> Result<Keyline, String> {
+    let help =
+        || format!("'{name}' expects <type> <color> (type one of none, thin, heavy, double)");
+    if t.is_empty() || t.len() > 3 {
+        return Err(help());
+    }
+    let mut line = KeylineType::None;
+    let mut color = Color::parse("green").unwrap_or(Color::WHITE);
+    let mut alpha = 1.0;
+    for &tok in t {
+        let kind = match tok {
+            "none" => Some(KeylineType::None),
+            "thin" => Some(KeylineType::Thin),
+            "heavy" => Some(KeylineType::Heavy),
+            "double" => Some(KeylineType::Double),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            line = kind;
+        } else if tok.ends_with('%') {
+            alpha = percent(tok)
+                .ok_or_else(|| {
+                    format!("'{name}' alpha must be a percentage (e.g. 50%); got {tok:?}")
+                })?
+                .clamp(0.0, 1.0);
+        } else {
+            color = parse_color_word(tok).map_err(|_| help())?;
+        }
+    }
+    Ok(Keyline {
+        line,
+        color: color.multiply_alpha(alpha),
+    })
 }
 
 /// The text inside matching single or double quotes.
@@ -762,6 +794,7 @@ pub(crate) fn inherit_text_style(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scalar::Unit;
 
     fn s(css: &str) -> Styles {
         Styles::parse_inline(css).unwrap_or_else(|e| panic!("{css}: {e}"))
@@ -1061,9 +1094,11 @@ mod tests {
         let st = s("offset: 1 -2");
         assert_eq!(st.offset_x, Some(Scalar::cells(1.0)));
         assert_eq!(st.offset_y, Some(Scalar::cells(-2.0)));
+        // `%` stays a percent (layout resolves it along the axis), as in Textual.
         let st = s("offset: 50% 25%");
-        assert_eq!(st.offset_x.unwrap().unit, Unit::Width);
-        assert_eq!(st.offset_y.unwrap().unit, Unit::Height);
+        assert_eq!(st.offset_x, Some(Scalar::percent(50.0)));
+        assert_eq!(st.offset_y, Some(Scalar::percent(25.0)));
+        assert_eq!(s("offset-x: 10w").offset_x.unwrap().unit, Unit::Width);
         assert_eq!(s("offset-x: 3").offset_x, Some(Scalar::cells(3.0)));
         assert_eq!(s("offset-y: 4").offset_y, Some(Scalar::cells(4.0)));
         assert!(Styles::parse_inline("offset: 1").is_err());
@@ -1131,14 +1166,14 @@ mod tests {
                 Scalar::fr(1.0),
                 Scalar::fr(2.0),
                 Scalar::cells(10.0),
-                Scalar {
-                    value: 50.0,
-                    unit: Unit::Width
-                },
+                Scalar::percent(50.0),
                 Scalar::AUTO
             ])
         );
-        assert_eq!(s("grid-rows: 25%").grid_rows.unwrap()[0].unit, Unit::Height);
+        assert_eq!(
+            s("grid-rows: 25%").grid_rows.unwrap()[0],
+            Scalar::percent(25.0)
+        );
         let st = s("grid-gutter: 1");
         assert_eq!(st.get_grid_gutter(), (1, 1));
         // Textual: first value → horizontal, second → vertical.
@@ -1157,17 +1192,44 @@ mod tests {
     #[test]
     fn links() {
         let st = s("link-color: red; link-background: blue; link-color-hover: green; link-background-hover: black");
-        assert_eq!(st.link_color, Some(c("red")));
+        assert_eq!(st.link_color, Some(ColorValue::Color(c("red"))));
         assert_eq!(st.link_background, Some(c("blue")));
-        assert_eq!(st.link_color_hover, Some(c("green")));
+        assert_eq!(st.link_color_hover, Some(ColorValue::Color(c("green"))));
         assert_eq!(st.link_background_hover, Some(c("black")));
-        // `$link-color` is `auto 87%` in Textual themes: maps to transparent (defer).
+        // `$link-color` is `auto 87%` in Textual themes: a contrasting color, as for `color`.
         assert_eq!(
             s("link-color: auto 87%").link_color,
-            Some(Color::TRANSPARENT)
+            Some(ColorValue::Auto(0.87))
         );
         // `initial` leaves the property unset.
         assert_eq!(s("link-background: initial").link_background, None);
+    }
+
+    #[test]
+    fn line_pad() {
+        assert_eq!(s("line-pad: 2").line_pad, Some(2));
+        assert_eq!(s("line-pad: 0").get_line_pad(), 0);
+        assert_eq!(Styles::new().get_line_pad(), 0);
+        assert!(err("line-pad: -1").contains("line-pad"));
+        assert!(is_known_property("line-pad"));
+    }
+
+    #[test]
+    fn keyline() {
+        let k = |css: &str| s(css).keyline.unwrap();
+        assert_eq!(k("keyline: thin red").line, KeylineType::Thin);
+        assert_eq!(k("keyline: thin red").color, Color::parse("red").unwrap());
+        assert_eq!(k("keyline: heavy").color, Color::parse("green").unwrap());
+        assert_eq!(k("keyline: blue double").line, KeylineType::Double);
+        assert_eq!(
+            k("keyline: thin red 30%").color,
+            Color::parse("red").unwrap().multiply_alpha(0.3)
+        );
+        assert_eq!(s("keyline: none").get_keyline(), None);
+        assert!(s("keyline: thin red").get_keyline().is_some());
+        assert!(err("keyline: dotted red").contains("keyline"));
+        assert!(err("keyline: thin red 30% 1").contains("keyline"));
+        assert!(is_known_property("keyline"));
     }
 
     #[test]
@@ -1267,7 +1329,7 @@ mod tests {
         assert_eq!(child.text_align, Some(TextAlign::Center));
         assert_eq!(child.text_wrap, Some(TextWrap::NoWrap));
         assert_eq!(child.text_overflow, Some(TextOverflowKind::Ellipsis));
-        assert_eq!(child.link_color, Some(c("green")));
+        assert_eq!(child.link_color, Some(ColorValue::Color(c("green"))));
         // Not inherited.
         assert_eq!(child.background, None);
         assert_eq!(child.width, None);
@@ -1281,6 +1343,22 @@ mod tests {
         child.inherit_from(&parent);
         assert_eq!(child.color, Some(ColorValue::Color(c("blue"))));
         assert_eq!(child.text_style.unwrap().bold, Some(false));
+    }
+
+    #[test]
+    fn inherit_from_tracked_marks_inherited_properties() {
+        let parent = s("color: red; text-align: center; link-color: green; text-style: bold");
+        let mut child = s("text-align: right; text-style: italic");
+        let mask = child.inherit_from_tracked(&parent);
+        let bit = |p: &str| 1u16 << INHERITED_PROPERTIES.iter().position(|q| *q == p).unwrap();
+        // Unset here, so filled from the parent and marked.
+        assert_ne!(mask & bit("color"), 0);
+        assert_ne!(mask & bit("link-color"), 0);
+        assert_eq!(child.color, Some(ColorValue::Color(c("red"))));
+        // Set here: not marked (text-style merges with the parent's, but the node sets it).
+        assert_eq!(mask & bit("text-align"), 0);
+        assert_eq!(mask & bit("text-style"), 0);
+        assert_eq!(child.text_align, Some(TextAlign::Right));
     }
 
     #[test]

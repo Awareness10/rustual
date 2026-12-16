@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "rustual-py"
 description = "A Textual-compatible Python API backed by the rustual Rust engine"
-version = "0.7.0"
+version = "0.8.0"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -63,6 +63,10 @@ ignore = [
     "RUF003",
     "B027",   # Textual's optional hooks (e.g. `Provider.startup`) are empty, not abstract
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Ported unchanged from Textual (cached methods on immutable NamedTuples, as upstream).
+"python/rustual/geometry.py" = ["B019", "B904", "E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["rustual"]

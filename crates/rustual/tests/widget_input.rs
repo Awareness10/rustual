@@ -429,3 +429,47 @@ async fn programmatic_set_value() {
     pilot.with::<Input, _>("#i", |i, ctx| i.clear(ctx)).await;
     assert_eq!(value(&pilot, "#i"), "");
 }
+
+#[tokio::test]
+async fn suggester_shows_completion_and_right_accepts_it() {
+    let mut pilot = form(
+        compose![
+            Input::new()
+                .suggester(SuggestFromList::new(["Chad", "Chile", "China"]))
+                .id("c"),
+            Input::new()
+                .suggester(SuggestFromList::new(["Python"]).case_sensitive(false))
+                .id("p"),
+        ],
+        Size::new(30, 6),
+    )
+    .await;
+    pilot.type_text("Chi").await;
+    let input = pilot.query_one::<Input>("#c").unwrap();
+    assert_eq!(input.suggestion(), "Chile");
+    // The completion is drawn after the value, faded.
+    assert_eq!(cols(&row(&mut pilot, 1), 3, 8), "Chile");
+    let c = pilot.canvas();
+    assert_ne!(c.get(3, 1).unwrap().fg, c.get(7, 1).unwrap().fg);
+    // `left` moves the cursor; `right` then only moves it back.
+    pilot.press(&["left", "right"]).await;
+    assert_eq!(value(&pilot, "#c"), "Chi");
+    // At the end, `right` accepts the suggestion.
+    pilot.press(&["right"]).await;
+    assert_eq!(value(&pilot, "#c"), "Chile");
+    assert_eq!(cursor(&pilot, "#c"), 5);
+    // No suggestion for an unmatched value; case-insensitive matching keeps the case.
+    pilot.type_text("x").await;
+    assert_eq!(pilot.query_one::<Input>("#c").unwrap().suggestion(), "");
+    pilot.press(&["tab"]).await;
+    pilot.type_text("py").await;
+    assert_eq!(
+        pilot.query_one::<Input>("#p").unwrap().suggestion(),
+        "Python"
+    );
+    // The typed text is kept and the rest of the suggestion appended (as in Textual).
+    assert_eq!(cols(&row(&mut pilot, 4), 3, 9), "python");
+    // Only the focused input shows its suggestion (focusing clears it, like Textual).
+    pilot.press(&["shift+tab"]).await;
+    assert!(!row(&mut pilot, 4).contains("python"));
+}
