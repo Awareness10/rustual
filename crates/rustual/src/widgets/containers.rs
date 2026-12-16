@@ -124,11 +124,79 @@ container!(
     Grid, ["Grid"],
     "Grid { width: 1fr; height: 1fr; layout: grid; }"
 );
-container!(
-    /// Grid with auto height.
-    ItemGrid, ["ItemGrid"],
-    "ItemGrid { width: 1fr; height: auto; layout: grid; }"
-);
+/// A grid with auto height whose column count can follow the width (Textual's `ItemGrid`):
+/// with [`min_column_width`](Self::min_column_width) it fits as many columns as possible.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemGrid {
+    /// The smallest permitted column width (`None`: `grid-size` decides the columns).
+    pub min_column_width: Option<i32>,
+    /// The largest permitted column width.
+    pub max_column_width: Option<i32>,
+    /// Expand the height of items to the row height (default `true`).
+    pub stretch_height: bool,
+    /// All rows should have the same number of items.
+    pub regular: bool,
+}
+
+impl Default for ItemGrid {
+    fn default() -> Self {
+        ItemGrid {
+            min_column_width: None,
+            max_column_width: None,
+            stretch_height: true,
+            regular: false,
+        }
+    }
+}
+
+impl ItemGrid {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The smallest permitted column width.
+    pub fn min_column_width(mut self, width: i32) -> Self {
+        self.min_column_width = Some(width);
+        self
+    }
+
+    /// The largest permitted column width.
+    pub fn max_column_width(mut self, width: i32) -> Self {
+        self.max_column_width = Some(width);
+        self
+    }
+
+    /// Expand the height of items to the row height (default `true`).
+    pub fn stretch_height(mut self, stretch: bool) -> Self {
+        self.stretch_height = stretch;
+        self
+    }
+
+    /// All rows should have the same number of items (no remainder in the last row).
+    pub fn regular(mut self, regular: bool) -> Self {
+        self.regular = regular;
+        self
+    }
+
+    pub(crate) fn grid_options(&self) -> crate::layout::GridOptions {
+        crate::layout::GridOptions {
+            min_column_width: self.min_column_width,
+            max_column_width: self.max_column_width,
+            stretch_height: self.stretch_height,
+            regular: self.regular,
+        }
+    }
+}
+
+impl Widget for ItemGrid {
+    fn type_names(&self) -> &'static [&'static str] {
+        &["ItemGrid"]
+    }
+
+    fn default_css(&self) -> &'static str {
+        "ItemGrid { width: 1fr; height: auto; layout: grid; }"
+    }
+}
 scroll_container!(
     /// Focusable container with scrollbars on both axes as needed.
     ScrollableContainer, ["ScrollableContainer"],

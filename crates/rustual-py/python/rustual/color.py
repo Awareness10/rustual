@@ -58,6 +58,12 @@ class Color(NamedTuple):
         return f"#{self.r:02X}{self.g:02X}{self.b:02X}"
 
     @property
+    def css(self) -> str:
+        """The color in CSS RGB or RGBA form (``"rgb(10,20,30)"`` / ``"rgba(50,70,80,0.5)"``)."""
+        r, g, b, a = self
+        return f"rgb({r},{g},{b})" if a == 1 else f"rgba({r},{g},{b},{a})"
+
+    @property
     def rgb(self) -> tuple[int, int, int]:
         return (self.r, self.g, self.b)
 

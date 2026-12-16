@@ -609,6 +609,49 @@ fn docked_widgets_do_not_scroll() {
     assert_eq!(t.r(kids[1]), Region::new(0, 0, 18, 3));
 }
 
+#[test]
+fn anchored_container_follows_the_bottom_until_scrolled_up() {
+    let mut t = T::new(st());
+    let s = t.screen;
+    let c = t.add(
+        s,
+        Styles {
+            overflow_y: Some(Overflow::Auto),
+            ..wh(cells(20.0), cells(10.0))
+        },
+    );
+    for _ in 0..4 {
+        t.add(c, wh(None, cells(3.0)));
+    }
+    t.layout(80, 24);
+    {
+        let n = t.dom.get_mut(c).unwrap();
+        n.anchored = true;
+        n.scroll_offset.y = i32::MAX / 2; // what `Ctx::anchor` does
+    }
+    t.layout(80, 24);
+    let scroll = |t: &T| t.dom.get(c).unwrap().scroll_offset.y;
+    assert_eq!(scroll(&t), 2); // 12 rows in 10
+                               // New content: still at the bottom.
+    t.add(c, wh(None, cells(3.0)));
+    t.layout(80, 24);
+    assert_eq!(scroll(&t), 5);
+    // Scrolled up: the anchor is released and the position kept as content grows.
+    t.dom.get_mut(c).unwrap().scroll_offset.y = 1;
+    t.layout(80, 24);
+    assert!(t.dom.get(c).unwrap().anchor_released);
+    t.add(c, wh(None, cells(3.0)));
+    t.layout(80, 24);
+    assert_eq!(scroll(&t), 1);
+    // Back at the bottom: anchored again.
+    t.dom.get_mut(c).unwrap().scroll_offset.y = 8;
+    t.layout(80, 24);
+    assert!(!t.dom.get(c).unwrap().anchor_released);
+    t.add(c, wh(None, cells(3.0)));
+    t.layout(80, 24);
+    assert_eq!(scroll(&t), 11);
+}
+
 // ---------------------------------------------------------------- grid
 
 #[test]

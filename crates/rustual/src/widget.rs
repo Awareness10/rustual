@@ -77,6 +77,16 @@ pub trait Widget: Any {
         ""
     }
 
+    /// The default CSS split per class of an inheritance chain, most derived first:
+    /// `(source key, css, tie breaker)`, the tie breaker being `-depth` (Textual ranks a
+    /// subclass's DEFAULT_CSS above its bases' at equal specificity). Empty (the default) means
+    /// [`default_css`](Self::default_css) at depth 0. Used by language bindings, whose widget
+    /// classes inherit CSS.
+    #[doc(hidden)]
+    fn default_css_layers(&self) -> Vec<(&'static str, &'static str, i32)> {
+        Vec::new()
+    }
+
     /// Called once when the widget is inserted into the DOM, before [`Widget::compose`],
     /// with the node id it was given.
     fn on_attach(&mut self, _id: NodeId) {}

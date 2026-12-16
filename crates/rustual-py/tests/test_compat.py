@@ -216,7 +216,7 @@ async def test_data_bind_set_reactive_bind_and_misc():
             self.rang = True
 
     app = BindApp()
-    async with app.run_test() as pilot:
+    async with app.run_test(notifications=True) as pilot:
         parent, child = app.query_one("#p"), app.query_one("#c1")
         assert child.count == 5
         parent.total = 7

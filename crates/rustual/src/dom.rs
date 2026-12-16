@@ -77,6 +77,11 @@ pub struct Node {
     pub is_cover: bool,
     /// Screens only: the maximized widget ([`Ctx::maximize`](crate::Ctx::maximize)).
     pub maximized: Option<NodeId>,
+    /// Stays scrolled to the bottom as content grows (Textual `Widget.anchor()`), until the
+    /// scroll position moves up; scrolling back to the bottom re-engages it.
+    pub anchored: bool,
+    /// The anchor is released (the user scrolled away from the bottom).
+    pub anchor_released: bool,
     /// Bindings added at runtime ([`Ctx::bind`](crate::Ctx::bind)), after the widget's own.
     pub extra_bindings: Vec<crate::binding::Binding>,
 }
@@ -114,6 +119,8 @@ impl Node {
             cover: None,
             is_cover: false,
             maximized: None,
+            anchored: false,
+            anchor_released: false,
         }
     }
 
@@ -183,6 +190,9 @@ pub struct Dom {
     /// The active (top) screen as of the last layout / key dispatch, for read-only observers
     /// (the runtime itself uses its screen stack).
     pub active_screen: Option<NodeId>,
+    /// The current screen mode, mirrored for read-only observers (`""`: the default mode);
+    /// see [`Dom::current_mode`].
+    pub mode: String,
 }
 
 /// A screen's own title and sub-title (`None`: use the app's).
@@ -195,6 +205,16 @@ pub struct ScreenTitle {
 impl Dom {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The current screen mode (Textual `App.current_mode`), readable without a `Ctx`
+    /// (e.g. from `check_action`).
+    pub fn current_mode(&self) -> &str {
+        if self.mode.is_empty() {
+            crate::screens::DEFAULT_MODE
+        } else {
+            &self.mode
+        }
     }
 
     /// The title shown for `id`'s screen: the screen's own (`Screen.title`), else `app_title`.

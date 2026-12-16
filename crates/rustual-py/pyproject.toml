@@ -64,6 +64,10 @@ ignore = [
     "B027",   # Textual's optional hooks (e.g. `Provider.startup`) are empty, not abstract
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# Ported unchanged from Textual (cached methods on immutable NamedTuples, as upstream).
+"python/rustual/geometry.py" = ["B019", "B904", "E501"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["rustual"]
 # tests/live_json: the Textual and rustual versions must differ only in their imports.

@@ -337,6 +337,9 @@ pub fn region(node: Node, which: &str) -> PyResult<(i32, i32, i32, i32)> {
         };
         let r = match which {
             "content" => nd.layout.content_region,
+            // The visible part (empty when not displayed or scrolled out of view).
+            "clip" if !nd.layout.visible => rustual::Region::default(),
+            "clip" => nd.layout.clip,
             "virtual" => {
                 let v = nd.layout.virtual_size;
                 rustual::Region::new(0, 0, v.width, v.height)
@@ -372,6 +375,27 @@ pub fn scroll_to(node: Node, x: i32, y: i32) -> PyResult<()> {
         ctx.scroll_node_to(n(node), x, y);
         Ok(())
     })
+}
+
+#[pyfunction]
+pub fn anchor(node: Node, anchor: bool) -> PyResult<()> {
+    with_ctx(|ctx| {
+        ctx.anchor(n(node), anchor);
+        Ok(())
+    })
+}
+
+#[pyfunction]
+pub fn release_anchor(node: Node) -> PyResult<()> {
+    with_ctx(|ctx| {
+        ctx.release_anchor(n(node));
+        Ok(())
+    })
+}
+
+#[pyfunction]
+pub fn is_anchored(node: Node) -> PyResult<bool> {
+    with_dom(|dom| Ok(dom.get(n(node)).is_some_and(|x| x.anchored)))
 }
 
 #[pyfunction]
@@ -675,13 +699,30 @@ pub fn switch_mode(name: &str) -> PyResult<()> {
 
 #[pyfunction]
 pub fn current_mode() -> PyResult<String> {
-    with_ctx(|ctx| Ok(ctx.current_mode().to_string()))
+    with_dom(|dom| Ok(dom.current_mode().to_string()))
 }
 
 #[pyfunction]
-pub fn maximize(node: Option<Node>) -> PyResult<bool> {
+pub fn is_scrolling(node: Node) -> PyResult<bool> {
+    with_ctx(|ctx| Ok(ctx.is_scrolling(n(node))))
+}
+
+#[pyfunction]
+pub fn maximized(screen: Node) -> PyResult<Option<Node>> {
+    with_dom(|dom| {
+        Ok(dom
+            .get(n(screen))
+            .and_then(|s| s.maximized)
+            .map(node_to_int))
+    })
+}
+
+#[pyfunction]
+#[pyo3(signature = (node, container = true))]
+pub fn maximize(node: Option<Node>, container: bool) -> PyResult<bool> {
     with_ctx(|ctx| {
         Ok(match node {
+            Some(id) if !container => ctx.maximize_exact(n(id)),
             Some(id) => ctx.maximize(n(id)),
             None => {
                 ctx.minimize();

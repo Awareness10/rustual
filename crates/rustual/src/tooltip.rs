@@ -79,6 +79,9 @@ fn tooltip_for(state: &AppState, widget: NodeId) -> Option<String> {
 
 /// Called for every mouse event (before dispatch) with the widget under the pointer.
 pub(crate) fn on_mouse(state: &mut AppState, kind: MouseKind, target: Option<NodeId>) {
+    if !state.show_tooltips {
+        return;
+    }
     match kind {
         MouseKind::Move => {}
         MouseKind::Down | MouseKind::Up => {

@@ -16,12 +16,24 @@ pub enum Origin {
     App,
 }
 
+#[derive(Debug, Clone)]
+struct Source {
+    key: String,
+    origin: Origin,
+    css: String,
+    /// Ranks equally specific rules before source order (Textual's DEFAULT_CSS tie breaker:
+    /// `-depth` of the class in the widget's inheritance chain, so a subclass's rules beat its
+    /// bases'). 0 for everything that isn't a base class's DEFAULT_CSS.
+    tie_breaker: i32,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Stylesheet {
     /// Raw sources kept so the sheet can be re-parsed when variables change.
-    sources: Vec<(String, Origin, String)>,
+    sources: Vec<Source>,
     variables: HashMap<String, String>,
-    rules: Vec<(Origin, Rule)>,
+    /// Parsed rules with the index of their source.
+    rules: Vec<(Origin, usize, Rule)>,
     /// Error count per source from the last full re-parse (to attribute errors to a source).
     last_error_counts: Vec<(String, usize)>,
 }
@@ -44,33 +56,65 @@ impl Stylesheet {
     /// Add a CSS source. `key` identifies it (e.g. widget type name or file path); adding the same
     /// key again replaces the old source. Returns parse errors (rules that parsed are kept).
     pub fn add_source(&mut self, key: &str, css: &str, origin: Origin) -> Vec<CssError> {
-        if let Some(entry) = self.sources.iter_mut().find(|(k, _, _)| k == key) {
-            entry.1 = origin;
-            entry.2 = css.to_string();
+        self.add_source_ranked(key, css, origin, 0)
+    }
+
+    /// [`add_source`](Self::add_source) with a tie breaker that ranks equally specific rules
+    /// before source order (higher wins). Textual gives each class's DEFAULT_CSS `-depth` in the
+    /// inheritance chain of the widget that registers it; adding identical CSS again under the
+    /// same key keeps the lowest tie breaker seen, as Textual does.
+    pub fn add_source_ranked(
+        &mut self,
+        key: &str,
+        css: &str,
+        origin: Origin,
+        tie_breaker: i32,
+    ) -> Vec<CssError> {
+        if let Some(entry) = self.sources.iter_mut().find(|s| s.key == key) {
+            if entry.origin == origin && entry.css == css {
+                entry.tie_breaker = entry.tie_breaker.min(tie_breaker);
+                return Vec::new();
+            }
+            entry.origin = origin;
+            entry.css = css.to_string();
+            entry.tie_breaker = tie_breaker;
             // Replacing a source changes the source order of everything after it.
             let errors = self.reparse();
             return self.errors_for(key, errors);
         }
         let start = self.rules.len();
+        let index = self.sources.len();
         let (ruleset, errors) = parse_stylesheet(css, &self.variables, start);
         self.rules
-            .extend(ruleset.rules.into_iter().map(|r| (origin, r)));
-        self.sources
-            .push((key.to_string(), origin, css.to_string()));
+            .extend(ruleset.rules.into_iter().map(|r| (origin, index, r)));
+        self.sources.push(Source {
+            key: key.to_string(),
+            origin,
+            css: css.to_string(),
+            tie_breaker,
+        });
         errors
     }
 
     pub fn has_source(&self, key: &str) -> bool {
-        self.sources.iter().any(|(k, _, _)| k == key)
+        self.sources.iter().any(|s| s.key == key)
+    }
+
+    /// The tie breaker of source `key` (see [`add_source_ranked`](Self::add_source_ranked)).
+    pub fn tie_breaker(&self, key: &str) -> Option<i32> {
+        self.sources
+            .iter()
+            .find(|s| s.key == key)
+            .map(|s| s.tie_breaker)
     }
 
     /// Cascade for one node (no inheritance; caller applies `inherit_from`).
     /// Order (lowest → highest): Default normal, App normal, Default !important, App !important;
-    /// within each tier by specificity then source order.
+    /// within each tier by specificity, then the source's tie breaker, then source order.
     pub fn compute<N: SelectorNode>(&self, node: N) -> Styles {
-        // (tier, specificity, source_order, styles)
-        let mut matched: Vec<(u8, Specificity, usize, &Styles)> = Vec::new();
-        for (origin, rule) in &self.rules {
+        // (tier, specificity, tie_breaker, source_order, styles)
+        let mut matched: Vec<(u8, Specificity, i32, usize, &Styles)> = Vec::new();
+        for (origin, source, rule) in &self.rules {
             let Some(spec) = rule.selectors.match_specificity(node) else {
                 continue;
             };
@@ -78,16 +122,23 @@ impl Stylesheet {
                 Origin::Default => 0,
                 Origin::App => 1,
             };
+            let tie = self.sources[*source].tie_breaker;
             if rule.declarations.iter().any(|d| !d.important) {
-                matched.push((base, spec, rule.source_order, &rule.styles));
+                matched.push((base, spec, tie, rule.source_order, &rule.styles));
             }
             if rule.declarations.iter().any(|d| d.important) {
-                matched.push((base + 2, spec, rule.source_order, &rule.important_styles));
+                matched.push((
+                    base + 2,
+                    spec,
+                    tie,
+                    rule.source_order,
+                    &rule.important_styles,
+                ));
             }
         }
-        matched.sort_by_key(|(tier, spec, order, _)| (*tier, *spec, *order));
+        matched.sort_by_key(|(tier, spec, tie, order, _)| (*tier, *spec, *tie, *order));
         let mut styles = Styles::new();
-        for (_, _, _, s) in matched {
+        for (_, _, _, _, s) in matched {
             styles.merge(s);
         }
         styles
@@ -98,11 +149,12 @@ impl Stylesheet {
         self.rules.clear();
         let mut all_errors = Vec::new();
         let mut per_source = Vec::new();
-        for (key, origin, css) in &self.sources {
-            let (ruleset, errors) = parse_stylesheet(css, &self.variables, self.rules.len());
+        for (index, source) in self.sources.iter().enumerate() {
+            let (ruleset, errors) =
+                parse_stylesheet(&source.css, &self.variables, self.rules.len());
             self.rules
-                .extend(ruleset.rules.into_iter().map(|r| (*origin, r)));
-            per_source.push((key.clone(), errors.len()));
+                .extend(ruleset.rules.into_iter().map(|r| (source.origin, index, r)));
+            per_source.push((source.key.clone(), errors.len()));
             all_errors.extend(errors);
         }
         self.last_error_counts = per_source;
@@ -182,6 +234,23 @@ mod tests {
             Origin::App,
         );
         assert_eq!(width(&sheet.compute(dom.node(b))), Some(2.0));
+    }
+
+    #[test]
+    fn subclass_default_css_beats_base_whatever_the_order() {
+        // The node matches `Widget` and `Button` with equal specificity (type selectors match
+        // base type names); `Button` plays the subclass (tie 0), `Widget` its base (tie -1).
+        let (dom, b) = dom();
+        let mut sheet = Stylesheet::new();
+        sheet.add_source_ranked("sub", "Button { width: 6; }", Origin::Default, 0);
+        sheet.add_source_ranked("base", "Widget { width: 1; }", Origin::Default, -1);
+        // The base registered again for a direct use (tie 0) keeps the lowest tie breaker.
+        sheet.add_source_ranked("base", "Widget { width: 1; }", Origin::Default, 0);
+        assert_eq!(sheet.tie_breaker("base"), Some(-1));
+        assert_eq!(width(&sheet.compute(dom.node(b))), Some(6.0));
+        // Higher specificity still wins over the tie breaker.
+        sheet.add_source_ranked("base2", "#ok { width: 3; }", Origin::Default, -1);
+        assert_eq!(width(&sheet.compute(dom.node(b))), Some(3.0));
     }
 
     #[test]

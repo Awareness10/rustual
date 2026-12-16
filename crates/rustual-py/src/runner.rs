@@ -33,6 +33,9 @@ pub struct AppConfig {
     /// `HORIZONTAL_BREAKPOINTS` / `VERTICAL_BREAKPOINTS`.
     horizontal_breakpoints: Vec<(i32, String)>,
     vertical_breakpoints: Vec<(i32, String)>,
+    /// `run_test(notifications=..., tooltips=...)` (always on for `run`).
+    notifications: bool,
+    tooltips: bool,
 }
 
 /// A theme from Python (`rustual.theme.Theme`, passed as a dict).
@@ -133,6 +136,7 @@ fn build_app(py: Python<'_>, app: &Bound<'_, PyAny>, cfg: AppConfig) -> PyResult
     if let Some(t) = &cfg.theme {
         a = a.theme(t);
     }
+    a = a.notifications(cfg.notifications).tooltips(cfg.tooltips);
     if let Some(ansi) = cfg.ansi_color {
         a = a.ansi_color(ansi);
     }

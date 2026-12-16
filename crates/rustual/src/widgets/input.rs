@@ -214,6 +214,59 @@ type Restrict = Rc<dyn Fn(char) -> bool>;
 type SharedValidator = Rc<dyn Validator>;
 type RestrictValue = Rc<dyn Fn(&str) -> bool>;
 
+/// Completion suggestions for an [`Input`] (Textual's `Suggester`).
+pub trait Suggester {
+    /// A completion for `value` (the whole suggested value), or `None`.
+    fn suggest(&self, value: &str) -> Option<String>;
+}
+
+impl<F: Fn(&str) -> Option<String>> Suggester for F {
+    fn suggest(&self, value: &str) -> Option<String> {
+        self(value)
+    }
+}
+
+/// Suggests the first of a list of values that starts with the input (Textual's
+/// `SuggestFromList`); suggestions keep their own casing.
+#[derive(Debug, Clone)]
+pub struct SuggestFromList {
+    suggestions: Vec<String>,
+    case_sensitive: bool,
+}
+
+impl SuggestFromList {
+    /// Suggestions in order of priority (case sensitive, like Textual's default).
+    pub fn new<S: Into<String>>(suggestions: impl IntoIterator<Item = S>) -> Self {
+        SuggestFromList {
+            suggestions: suggestions.into_iter().map(Into::into).collect(),
+            case_sensitive: true,
+        }
+    }
+
+    /// Match ignoring case.
+    pub fn case_sensitive(mut self, case_sensitive: bool) -> Self {
+        self.case_sensitive = case_sensitive;
+        self
+    }
+}
+
+impl Suggester for SuggestFromList {
+    fn suggest(&self, value: &str) -> Option<String> {
+        if self.case_sensitive {
+            return self
+                .suggestions
+                .iter()
+                .find(|s| s.starts_with(value))
+                .cloned();
+        }
+        let value = value.to_lowercase();
+        self.suggestions
+            .iter()
+            .find(|s| s.to_lowercase().starts_with(&value))
+            .cloned()
+    }
+}
+
 /// A single-line text input.
 #[derive(Clone)]
 pub struct Input {
@@ -241,6 +294,10 @@ pub struct Input {
     selecting: bool,
     /// The cursor was just placed by a mouse press; don't select-all on the following focus.
     mouse_placed_cursor: bool,
+    /// Completion suggestions as the user types (Textual's `Input(suggester=...)`).
+    suggester: Option<Rc<dyn Suggester>>,
+    /// The suggestion for the current value ("" for none), shown faded after the value.
+    suggestion: String,
     /// Horizontal scroll (cells), updated while rendering to keep the cursor visible.
     scroll_x: Cell<i32>,
     /// Finds this `Input` inside the widget that owns it (for the blink timer), so widgets
@@ -381,9 +438,50 @@ impl Input {
             valid: true,
             selecting: false,
             mouse_placed_cursor: false,
+            suggester: None,
+            suggestion: String::new(),
             scroll_x: Cell::new(0),
             access: self_access,
         }
+    }
+
+    /// Suggest completions as the user types: the rest of the suggestion is shown faded after
+    /// the value, and `right` at the end accepts it (Textual's `suggester`).
+    pub fn suggester(mut self, suggester: impl Suggester + 'static) -> Self {
+        self.suggester = Some(Rc::new(suggester));
+        self
+    }
+
+    /// Replace (or remove) the suggester.
+    pub fn set_suggester(&mut self, suggester: Option<Rc<dyn Suggester>>) {
+        self.suggester = suggester;
+        self.suggestion.clear();
+    }
+
+    /// The completion suggestion for the current value ("" for none).
+    pub fn suggestion(&self) -> &str {
+        &self.suggestion
+    }
+
+    /// Set the suggestion for `value`; ignored if the value has changed since (Textual's
+    /// `SuggestionReady` handler). For suggestions computed elsewhere, e.g. asynchronously.
+    pub fn set_suggestion(&mut self, value: &str, suggestion: impl Into<String>) {
+        if value == self.value {
+            self.suggestion = suggestion.into();
+        }
+    }
+
+    /// Accept the suggestion if the cursor is at the end (what `right` does). Returns whether
+    /// there was one.
+    pub fn accept_suggestion(&mut self, ctx: &mut Ctx) -> bool {
+        if !self.cursor_at_end() || self.suggestion.is_empty() {
+            return false;
+        }
+        let suggestion = std::mem::take(&mut self.suggestion);
+        self.set_value(suggestion, ctx);
+        let end = char_len(&self.value);
+        self.set_cursor_position(end);
+        true
     }
 
     /// Initial value (the cursor is placed at the end).
@@ -568,6 +666,7 @@ impl Input {
     }
 
     pub fn select_all(&mut self) {
+        self.suggestion.clear();
         self.selection = Selection::new(0, char_len(&self.value));
     }
 
@@ -585,6 +684,14 @@ impl Input {
 
     /// Validate (if `changed` is in `validate_on`) and post [`Changed`] (Textual: `_watch_value`).
     pub(crate) fn post_changed(&mut self, ctx: &mut Ctx) {
+        self.suggestion.clear();
+        if let Some(suggester) = self.suggester.clone() {
+            if !self.value.is_empty() {
+                if let Some(suggestion) = suggester.suggest(&self.value) {
+                    self.suggestion = suggestion;
+                }
+            }
+        }
         let validation_result = self.validate_for(ValidateOn::Changed, ctx);
         let input_id = ctx.css_id(ctx.id()).map(String::from);
         ctx.post_message(Changed {
@@ -1093,7 +1200,11 @@ A single-line text input.
             .unwrap_or(false);
         match action {
             "cursor_left" => self.action_cursor_left(select),
-            "cursor_right" => self.action_cursor_right(select),
+            "cursor_right" => {
+                if select || !self.accept_suggestion(ctx) {
+                    self.action_cursor_right(select)
+                }
+            }
             "cursor_left_word" => self.action_cursor_left_word(select),
             "cursor_right_word" => self.action_cursor_right_word(select),
             "home" => self.action_home(select),
@@ -1147,6 +1258,7 @@ A single-line text input.
                 if self.select_on_focus && !self.mouse_placed_cursor {
                     self.select_all();
                 }
+                self.suggestion.clear();
                 self.mouse_placed_cursor = false;
                 self.restart_blink(ctx);
                 Flow::Continue
@@ -1253,11 +1365,41 @@ A single-line text input.
             cell += cell_len(ch);
             strip.push(Span::new(ch.clone(), style));
         }
+        // The rest of the suggestion, faded (only while focused, like Textual); the cursor at
+        // the end sits on its first character.
+        let value_len = char_len(&self.value);
+        let suggestion_rest = if focused && char_len(&self.suggestion) > value_len {
+            self.suggestion.chars().skip(value_len).collect::<String>()
+        } else {
+            String::new()
+        };
         if cursor >= chars.len() {
             cursor_cell = cell;
-            if show_cursor {
-                strip.push(Span::new(" ", cursor_style));
+            let suggestion_style = ctx.component_style("input--suggestion");
+            let mut rest = suggestion_rest.chars();
+            match rest.next() {
+                Some(first) => {
+                    let style = if show_cursor {
+                        suggestion_style.combine(&cursor_style)
+                    } else {
+                        suggestion_style.clone()
+                    };
+                    strip.push(Span::new(first.to_string(), style));
+                    let rest: String = rest.collect();
+                    cell += cell_len(&first.to_string()) + cell_len(&rest);
+                    if !rest.is_empty() {
+                        strip.push(Span::new(rest, suggestion_style));
+                    }
+                }
+                None if show_cursor => strip.push(Span::new(" ", cursor_style)),
+                None => {}
             }
+        } else if !suggestion_rest.is_empty() {
+            cell += cell_len(&suggestion_rest);
+            strip.push(Span::new(
+                suggestion_rest,
+                ctx.component_style("input--suggestion"),
+            ));
         }
         let total = cell + 1;
 

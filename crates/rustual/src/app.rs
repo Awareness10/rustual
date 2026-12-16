@@ -322,6 +322,10 @@ pub(crate) struct AppState {
     pub ansi_color: Option<bool>,
     /// `NO_COLOR` was set (or [`App::no_color`]).
     pub no_color: bool,
+    /// Show notification toasts (Textual's `run_test(notifications=...)`; on by default).
+    pub show_notifications: bool,
+    /// Show tooltips (Textual's `run_test(tooltips=...)`; on by default).
+    pub show_tooltips: bool,
     /// The active screen at the last layout (for `ScreenSuspend` / `ScreenResume`).
     pub last_active_screen: Option<NodeId>,
     /// `HORIZONTAL_BREAKPOINTS` / `VERTICAL_BREAKPOINTS` of the app: `(min size, class)`.
@@ -418,6 +422,8 @@ impl App {
             theme: default_theme(),
             ansi_color: None,
             no_color: std::env::var_os("NO_COLOR").is_some(),
+            show_notifications: true,
+            show_tooltips: true,
             last_active_screen: None,
             breakpoints: Breakpoints::default(),
             breakpoint_classes: HashMap::new(),
@@ -485,6 +491,19 @@ impl App {
     /// `App(ansi_color=...)`.
     pub fn ansi_color(mut self, ansi_color: bool) -> Self {
         self.state.ansi_color = Some(ansi_color);
+        self
+    }
+
+    /// Show notifications as toasts (default `true`). With `false` they are still recorded
+    /// (`Pilot::notifications`) but not drawn, like Textual's `run_test(notifications=False)`.
+    pub fn notifications(mut self, show: bool) -> Self {
+        self.state.show_notifications = show;
+        self
+    }
+
+    /// Show tooltips (default `true`); Textual's `run_test(tooltips=False)` turns them off.
+    pub fn tooltips(mut self, show: bool) -> Self {
+        self.state.show_tooltips = show;
         self
     }
 
@@ -786,6 +805,20 @@ impl AppState {
     fn register_css(&mut self, id: NodeId) {
         let Some(node) = self.dom.get(id) else { return };
         let Some(widget) = node.widget() else { return };
+        let layers = widget.default_css_layers();
+        if !layers.is_empty() {
+            for (key, css, tie) in layers {
+                let key = format!("default:{key}");
+                for e in self
+                    .env
+                    .stylesheet
+                    .add_source_ranked(&key, css, Origin::Default, tie)
+                {
+                    self.css_errors.push(format!("{key}:{e}"));
+                }
+            }
+            return;
+        }
         let css = widget.default_css();
         if css.is_empty() {
             return;
@@ -896,11 +929,14 @@ impl AppState {
                 Origin::Default,
             );
         }
-        // Every screen gets a toast rack (last child) to show notifications.
-        let rack = self.build_node(Child::new(
-            Box::new(crate::widgets::toast::ToastRack::new()),
-        ));
-        self.dom.append_child(id, rack);
+        // Every screen gets a toast rack (last child) to show notifications, unless they are
+        // turned off (Textual's `run_test` doesn't mount the rack by default).
+        if self.show_notifications {
+            let rack = self.build_node(Child::new(Box::new(
+                crate::widgets::toast::ToastRack::new(),
+            )));
+            self.dom.append_child(id, rack);
+        }
         let root = self.root;
         self.dom.append_child(root, id);
         self.dirty = true;
