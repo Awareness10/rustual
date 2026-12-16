@@ -7,6 +7,8 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-16
+
 ### Added
 - `scripts/usage_coverage.py`: usage-weighted API coverage. It scans popular Textual apps and
   Textual's examples and docs (statically, with type inference for `self`, `query_one(T)`,
