@@ -195,12 +195,27 @@ def _css_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     from .color import Color
+    from .css.scalar import Scalar
 
     if isinstance(value, Color):  # a NamedTuple: before the tuple case
         return value.css
+    if isinstance(value, Scalar):  # likewise (`50w`, `1fr`, `auto`)
+        return str(value)
     if isinstance(value, (tuple, list)):
         return " ".join(_css_value(v) for v in value)
     return str(value)
+
+
+def _inline_declaration(prop: str, value: Any) -> str:
+    """A ``styles.<prop> = value`` assignment as a CSS declaration."""
+    if prop == "hatch" and isinstance(value, (tuple, list)) and value:
+        value = (_hatch_character(str(value[0])), *value[1:])
+    return f"{prop}: {_css_value(value)}"
+
+
+def _inline_css(widget: Widget) -> str:
+    """The widget's inline styles as CSS (for reading them before it is mounted)."""
+    return "; ".join(_inline_declaration(prop, value) for prop, value in widget._inline.items())
 
 
 _HATCH_KEYWORDS = frozenset({"left", "right", "cross", "horizontal", "vertical"})
@@ -214,7 +229,9 @@ def _hatch_character(character: str) -> str:
 
 
 class Styles:
-    """``widget.styles``: set CSS properties inline (``widget.styles.background = "red"``)."""
+    """``widget.styles``: set CSS properties inline (``widget.styles.background = "red"``) and read
+    them (``widget.styles.width``): the widget's own value from its CSS rules and inline styles
+    (inherited values don't count), in Textual's types, else the property's default."""
 
     def __init__(self, widget: Widget) -> None:
         object.__setattr__(self, "_widget", widget)
@@ -223,17 +240,33 @@ class Styles:
         widget: Widget = object.__getattribute__(self, "_widget")
         prop = name.replace("_", "-")
         widget._inline[prop] = value
-        css = value
-        if prop == "hatch" and isinstance(value, (tuple, list)) and value:
-            css = (_hatch_character(str(value[0])), *value[1:])
-        widget._apply_inline(f"{prop}: {_css_value(css)}")
+        widget._apply_inline(_inline_declaration(prop, value))
 
     def __getattr__(self, name: str) -> Any:
+        from .css import _style_read
+
+        key = name.replace("-", "_")
+        if key not in _style_read.PROPERTIES:
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
         widget: Widget = object.__getattribute__(self, "_widget")
-        prop = name.replace("_", "-")
-        if prop in ("display", "visibility") and widget.is_mounted:
-            return native.computed_style(widget._node, prop)
-        return widget._inline.get(prop)
+        if widget.is_mounted:
+            return _style_read.read(widget._node, key)
+        # Before mounting: what was set inline (parsed as when applied), else the default.
+        return _style_read.read_css(_inline_css(widget), key)
+
+    def has_rule(self, rule: str) -> bool:
+        """Whether the widget's own CSS rules or inline styles set ``rule``."""
+        from .css import _style_read
+
+        widget: Widget = object.__getattribute__(self, "_widget")
+        key = rule.replace("-", "_")
+        if widget.is_mounted:
+            return _style_read.has_rule(widget._node, key)
+        return _style_read.has_rule_css(_inline_css(widget), key)
+
+    def get_rule(self, rule: str, default: Any = None) -> Any:
+        """The value of ``rule`` if the widget's own rules set it, else ``default``."""
+        return getattr(self, rule.replace("-", "_")) if self.has_rule(rule) else default
 
     def parse_inline(self, css: str) -> None:
         widget: Widget = object.__getattribute__(self, "_widget")
@@ -247,7 +280,9 @@ class Styles:
             current = widget._inline.get(attr.replace("_", "-"))
             if isinstance(current, (int, float)):
                 return current
-            return 1.0 if attr == "opacity" else 0
+            if attr in ("opacity", "text_opacity"):
+                return getattr(self, attr)  # the computed value (CSS may set it)
+            return 0
 
         _context_animator().animate(self, attribute, value, getter=get, **kwargs)
 

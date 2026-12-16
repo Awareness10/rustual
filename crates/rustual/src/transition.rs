@@ -130,6 +130,14 @@ enum Value {
 
 /// Value of `field` in `s` (with Textual's defaults where unset values have an obvious one);
 /// `None` = nothing to animate from/to.
+/// A non-`auto` color (`auto` colors aren't transitioned).
+fn plain(v: Option<ColorValue>) -> Option<Color> {
+    match v {
+        Some(ColorValue::Color(c)) => Some(c),
+        _ => None,
+    }
+}
+
 fn get(field: Field, s: &Styles) -> Option<Value> {
     use Field::*;
     let color = |c: Option<rustual_render::Color>| c.map(Value::Color);
@@ -171,9 +179,9 @@ fn get(field: Field, s: &Styles) -> Option<Value> {
         ScrollbarBackgroundHover => color(s.scrollbar_background_hover),
         ScrollbarBackgroundActive => color(s.scrollbar_background_active),
         ScrollbarCornerColor => color(s.scrollbar_corner_color),
-        LinkColor => color(s.link_color),
+        LinkColor => color(plain(s.link_color)),
         LinkBackground => color(s.link_background),
-        LinkColorHover => color(s.link_color_hover),
+        LinkColorHover => color(plain(s.link_color_hover)),
         LinkBackgroundHover => color(s.link_background_hover),
     }
 }
@@ -228,9 +236,9 @@ fn set(field: Field, s: &mut Styles, v: Value) {
         (ScrollbarBackgroundHover, Value::Color(c)) => s.scrollbar_background_hover = Some(c),
         (ScrollbarBackgroundActive, Value::Color(c)) => s.scrollbar_background_active = Some(c),
         (ScrollbarCornerColor, Value::Color(c)) => s.scrollbar_corner_color = Some(c),
-        (LinkColor, Value::Color(c)) => s.link_color = Some(c),
+        (LinkColor, Value::Color(c)) => s.link_color = Some(ColorValue::Color(c)),
         (LinkBackground, Value::Color(c)) => s.link_background = Some(c),
-        (LinkColorHover, Value::Color(c)) => s.link_color_hover = Some(c),
+        (LinkColorHover, Value::Color(c)) => s.link_color_hover = Some(ColorValue::Color(c)),
         (LinkBackgroundHover, Value::Color(c)) => s.link_background_hover = Some(c),
         _ => {}
     }

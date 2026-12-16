@@ -197,6 +197,21 @@ impl Hatch {
     }
 }
 
+/// The inherited properties, in the bit order of [`Styles::inherit_from_tracked`].
+pub const INHERITED_PROPERTIES: [&str; 11] = [
+    "color",
+    "text-align",
+    "text-wrap",
+    "text-overflow",
+    "link-color",
+    "link-background",
+    "link-color-hover",
+    "link-background-hover",
+    "text-style",
+    "link-style",
+    "link-style-hover",
+];
+
 /// All supported style properties. Field names map to CSS names with `_` → `-`
 /// (e.g. `content_align_horizontal` ← `content-align-horizontal`, also set by `content-align: center middle`).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -292,10 +307,11 @@ pub struct Styles {
     pub column_span: Option<i32>,
     pub row_span: Option<i32>,
 
-    pub link_color: Option<Color>,
+    /// May be `auto` (Textual's `$link-color` is `auto 87%`).
+    pub link_color: Option<ColorValue>,
     pub link_background: Option<Color>,
     pub link_style: Option<TextStyle>,
-    pub link_color_hover: Option<Color>,
+    pub link_color_hover: Option<ColorValue>,
     pub link_background_hover: Option<Color>,
     pub link_style_hover: Option<TextStyle>,
 
@@ -405,6 +421,30 @@ impl Styles {
         self.link_style = inherit_text_style(self.link_style.take(), &parent.link_style);
         self.link_style_hover =
             inherit_text_style(self.link_style_hover.take(), &parent.link_style_hover);
+    }
+
+    /// Like [`Styles::inherit_from`], returning which inherited properties were unset here
+    /// (bit `i` for [`INHERITED_PROPERTIES`]`[i]`): what Textual's `styles` reports as unset.
+    pub fn inherit_from_tracked(&mut self, parent: &Styles) -> u16 {
+        let unset = [
+            self.color.is_none(),
+            self.text_align.is_none(),
+            self.text_wrap.is_none(),
+            self.text_overflow.is_none(),
+            self.link_color.is_none(),
+            self.link_background.is_none(),
+            self.link_color_hover.is_none(),
+            self.link_background_hover.is_none(),
+            self.text_style.is_none(),
+            self.link_style.is_none(),
+            self.link_style_hover.is_none(),
+        ];
+        self.inherit_from(parent);
+        unset
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| **u)
+            .fold(0, |mask, (i, _)| mask | (1 << i))
     }
 
     /// The transition for CSS property `property` (`"offset"`, `"text-opacity"`; `_` is

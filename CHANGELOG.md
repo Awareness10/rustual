@@ -8,6 +8,14 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
 ## Unreleased
 
 ### Added
+- Python: `widget.styles.<property>` reads styles as Textual does: the widget's own CSS rules
+  and inline styles (inherited values don't count), else the property's default, in Textual's
+  types: `Color` (now with `ansi` / `auto` and Textual's repr), `Scalar` / `ScalarOffset`
+  (new `rustual.css.scalar`, a port of Textual's), `Spacing`, `Edges` for `border` / `outline`,
+  `(type, Color)` edges, layout objects (`<grid>`), rich `Style` for `text_style` and friends,
+  `(h, v)` tuples for `align` / `content_align`. `styles.has_rule()` / `get_rule()`; before
+  mounting, the inline styles set so far are read the same way. Unknown names raise
+  `AttributeError` (they returned `None`).
 - Textual's demo (`python -m textual`) runs on rustual-py with only its imports changed; its home,
   projects, game, widgets and code screens render like Textual's.
 - `keyline: <none|thin|heavy|double> [<color>] [<alpha>%]` (was parsed and ignored): a grid with
@@ -49,6 +57,13 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
   `Color.css`.
 
 ### Changed
+- `%` in `offset` and `grid-rows` / `grid-columns` stays `Unit::Percent` (resolved along the
+  property's axis), as in Textual, instead of becoming `w` / `h`.
+- `Styles::link_color` / `link_color_hover` are `ColorValue`s: `auto` (Textual's `$link-color` is
+  `auto 87%`) contrasts with the background as for `color`, instead of becoming transparent.
+  `Widget`'s default CSS sets the `link-*` properties from the theme, as Textual's does.
+- `Node::inherited` records which inherited properties (`INHERITED_PROPERTIES`) a node takes from
+  its parent rather than setting itself (`Styles::inherit_from_tracked`).
 - `DEFAULT_CSS` of a subclass beats its base classes' whatever the order the classes are first
   used, as in Textual (each class gets a tie breaker from its depth in the MRO).
 - `opacity` is cumulative over ancestors and fades backgrounds and borders the way Textual does.

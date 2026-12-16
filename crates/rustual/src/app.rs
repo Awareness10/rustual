@@ -38,6 +38,12 @@ Widget {
     scrollbar-color-active: $scrollbar-active;
     scrollbar-color-hover: $scrollbar-hover;
     scrollbar-corner-color: $scrollbar-corner-color;
+    link-background: $link-background;
+    link-color: $link-color;
+    link-style: $link-style;
+    link-background-hover: $link-background-hover;
+    link-color-hover: $link-color-hover;
+    link-style-hover: $link-style-hover;
 }
 Screen.-maximized-view {
     hatch: right $panel;
@@ -1950,12 +1956,14 @@ impl AppState {
                 self.size,
                 now,
             );
-            if let Some(p) = parent.and_then(|p| self.dom.get(p)) {
-                styles.inherit_from(&p.styles);
-            }
+            let inherited = match parent.and_then(|p| self.dom.get(p)) {
+                Some(p) => styles.inherit_from_tracked(&p.styles),
+                None => 0,
+            };
             let children = node.children.clone();
             if let Some(node) = self.dom.get_mut(id) {
                 node.styles = styles;
+                node.inherited = inherited;
             }
             for c in children.into_iter().rev() {
                 stack.push((c, Some(id)));
