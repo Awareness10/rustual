@@ -12,7 +12,7 @@ How the percentages are made:
   matter in practice.
 
 **Overall: ~90% of commonly used Textual functionality, ~70% of full parity** (estimates).
-**Python API surface: 60% of Textual's public names** (measured: 788 / 1306 class attributes,
+**Python API surface: 61% of Textual's public names** (measured: 797 / 1306 class attributes,
 149 / 247 module names, 2026-12-16); the commonly used part is far higher, the misses are mostly
 internals and rarely used hooks. Test counts and coverage: see the badges in the [README](README.md#testing) (updated by CI). CI tests Linux, macOS and Windows; Python wheels for all three are on [PyPI](https://pypi.org/project/rustual-py/) and [GitHub releases](https://github.com/Awareness10/rustual/releases).
 
