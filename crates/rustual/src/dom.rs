@@ -50,6 +50,9 @@ pub struct Node {
     pub inline_styles: Styles,
     /// Computed styles (cascade + inline + inheritance), refreshed every frame.
     pub styles: Styles,
+    /// Inherited properties this node doesn't set itself (bits of
+    /// [`rustual_css::INHERITED_PROPERTIES`]): their values in `styles` come from the parent.
+    pub inherited: u16,
     pub disabled: bool,
     pub border_title: Option<String>,
     pub border_subtitle: Option<String>,
@@ -103,6 +106,7 @@ impl Node {
             type_names,
             inline_styles: Styles::default(),
             styles: Styles::default(),
+            inherited: 0,
             disabled: false,
             border_title: None,
             border_subtitle: None,

@@ -373,7 +373,11 @@ async def test_hatch_css_and_styles():
         assert lines[0].startswith("a╱╱╱╱╱")
         assert lines[1].startswith("bxxxxx")
         assert lines[2].startswith("c╳╳╳╳╳")
-        assert app.query_one("#b").styles.hatch == ("x", "red")
+        # As in Textual: the character (keywords resolved) and a Color.
+        from rustual.color import Color
+
+        assert app.query_one("#b").styles.hatch == ("x", Color(255, 0, 0))
+        assert app.query_one("#c").styles.hatch[0] == "╳"
 
 
 async def test_pre_mount_configuration_and_border_title():

@@ -471,11 +471,13 @@ pub(crate) fn adjust_styles(state: &mut AppState) {
                 continue;
             };
             styles.merge(&node.inline_styles);
-            if let Some(p) = node.parent.and_then(|p| state.dom.get(p)) {
-                styles.inherit_from(&p.styles);
-            }
+            let inherited = match node.parent.and_then(|p| state.dom.get(p)) {
+                Some(p) => styles.inherit_from_tracked(&p.styles),
+                None => 0,
+            };
             if let Some(node) = state.dom.get_mut(id) {
                 node.styles = styles;
+                node.inherited = inherited;
             }
         }
     }

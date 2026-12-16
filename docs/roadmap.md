@@ -67,12 +67,13 @@ and `mother` need a web API / an LLM). Textual's demo now runs too (see below).
 
 ## Python bindings
 
-- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (58% of Textual's are
+- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (61% of Textual's are
   present); see also the per-widget notes in [`features.md`](../features.md) (e.g. TextArea `register_language`,
   DataTable per-row updates, Tree label styling, reactive-style watchers on widget properties such as
   `Checkbox.value`, TabPane `Disabled`/`Enabled` messages).
 - [ ] **`render_line` / Line API** (M): Python `ScrollView` subclasses rendering strips per line.
-- [ ] **`styles` read access** (S): expose computed styles (currently write-only, plus display/visibility).
+- [x] **`styles` read access** (S): `widget.styles.<prop>` returns the widget's own value (CSS rules + inline,
+  not inherited) or Textual's default, in Textual's types (`Color`, `Scalar`, `Spacing`, `Edges`, ...).
 - [ ] **`App.suspend()`** (M): run another program in the terminal (`with app.suspend():`); the run loop must
   drop its input stream meanwhile, or crossterm's reader thread takes the program's keystrokes.
 - [ ] **Compatibility leftovers** (S each), from scanning popular Textual apps: `App.active_bindings`

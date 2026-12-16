@@ -33,6 +33,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         query,
         matches,
         has_pseudo_class,
+        style_value,
+        parse_style_value,
         allow_maximize,
         focus_for,
         node_object,
