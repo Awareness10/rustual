@@ -10,7 +10,6 @@ edition = "2021"
 license = "MIT"
 rust-version = "1.86"
 repository = "https://github.com/Awareness10/rustual"
-homepage = "https://github.com/Awareness10/rustual"
 authors = ["The rustual authors"]
 
 [workspace.dependencies]

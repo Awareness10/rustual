@@ -81,52 +81,62 @@ pub fn scroll_bindings() -> Vec<Binding> {
 
 container!(
     /// Expanding container with vertical layout, no scrollbars.
-    Container, ["Container"],
+    Container,
+    ["Container"],
     "Container { width: 1fr; height: 1fr; layout: vertical; overflow: hidden hidden; }"
 );
 container!(
     /// Expanding container with vertical layout, no scrollbars.
-    Vertical, ["Vertical"],
+    Vertical,
+    ["Vertical"],
     "Vertical { width: 1fr; height: 1fr; layout: vertical; overflow: hidden hidden; }"
 );
 container!(
     /// Non-expanding (auto height) vertical container.
-    VerticalGroup, ["VerticalGroup"],
+    VerticalGroup,
+    ["VerticalGroup"],
     "VerticalGroup { width: 1fr; height: auto; layout: vertical; overflow: hidden hidden; }"
 );
 container!(
     /// Expanding container with horizontal layout, no scrollbars.
-    Horizontal, ["Horizontal"],
+    Horizontal,
+    ["Horizontal"],
     "Horizontal { width: 1fr; height: 1fr; layout: horizontal; overflow: hidden hidden; }"
 );
 container!(
     /// Non-expanding (auto height) horizontal container.
-    HorizontalGroup, ["HorizontalGroup"],
+    HorizontalGroup,
+    ["HorizontalGroup"],
     "HorizontalGroup { width: 1fr; height: auto; layout: horizontal; overflow: hidden hidden; }"
 );
 container!(
     /// Centers children horizontally.
-    Center, ["Center"],
+    Center,
+    ["Center"],
     "Center { align-horizontal: center; width: 1fr; height: auto; }"
 );
 container!(
     /// Aligns children to the right.
-    Right, ["Right"],
+    Right,
+    ["Right"],
     "Right { align-horizontal: right; width: 1fr; height: auto; }"
 );
 container!(
     /// Centers children vertically.
-    Middle, ["Middle"],
+    Middle,
+    ["Middle"],
     "Middle { align-vertical: middle; width: auto; height: 1fr; }"
 );
 container!(
     /// Centers children on both axes.
-    CenterMiddle, ["CenterMiddle"],
+    CenterMiddle,
+    ["CenterMiddle"],
     "CenterMiddle { align: center middle; width: 1fr; height: 1fr; }"
 );
 container!(
     /// Grid layout container (`grid-size`, `grid-columns`, ...).
-    Grid, ["Grid"],
+    Grid,
+    ["Grid"],
     "Grid { width: 1fr; height: 1fr; layout: grid; }"
 );
 /// A grid with auto height whose column count can follow the width (Textual's `ItemGrid`):
@@ -204,7 +214,8 @@ impl Widget for ItemGrid {
 }
 scroll_container!(
     /// Focusable container with scrollbars on both axes as needed.
-    ScrollableContainer, ["ScrollableContainer"],
+    ScrollableContainer,
+    ["ScrollableContainer"],
     "ScrollableContainer { width: 1fr; height: 1fr; layout: vertical; overflow: auto auto; }"
 );
 scroll_container!(
