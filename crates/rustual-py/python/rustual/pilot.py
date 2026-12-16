@@ -134,10 +134,11 @@ class Pilot(Generic[ReturnType]):
         """Wait for pending work (and ``delay`` seconds, letting timers fire)."""
         if delay:
             end = time.monotonic() + delay
-            while time.monotonic() < end:
-                step = min(0.01, max(0.0, end - time.monotonic()))
-                self._handle.wait(step)
-                await asyncio.sleep(0)
+            while (now := time.monotonic()) < end:
+                # Sleep on asyncio, so its timers and tasks (workers' sleeps) run on time as in
+                # Textual, then process what fell due on the native side (timers, animations).
+                await asyncio.sleep(min(0.01, end - now))
+                self._handle.wait(0)
         await self._settle()
 
     async def wait_for_animation(self) -> None:
@@ -155,6 +156,10 @@ class Pilot(Generic[ReturnType]):
     def export_svg(self) -> str:
         """The current screen as an SVG image."""
         return self._handle.export_svg()
+
+    def _cells(self) -> list[list[tuple[str, str, str, int]]]:
+        """Rows of ``(symbol, fg, bg, attrs)`` per cell (rustual only; for tests)."""
+        return self._handle.cells()
 
     def screen_text(self) -> str:
         """The current screen as plain text (one line per row)."""

@@ -32,6 +32,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     ops!(
         query,
         matches,
+        has_pseudo_class,
+        allow_maximize,
+        focus_for,
         node_object,
         type_names,
         is_mounted,

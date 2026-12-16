@@ -16,7 +16,7 @@ from ._bridge import _native, native
 from .css.query import NoMatches, WrongType
 from .geometry import Size
 from .screen import ModalScreen, Screen
-from .widget import AwaitComplete, AwaitMount, Widget, _invoke, _proxies, _widget_for
+from .widget import AwaitComplete, AwaitMount, Widget, _invoke, _proxies, _widget_for, compose
 
 ReturnType = TypeVar("ReturnType")
 
@@ -151,6 +151,7 @@ class App(Widget, Generic[ReturnType]):
             "screens": screens,
             "modes": modes,
             "default_mode": self.DEFAULT_MODE,
+            "default_screen": self._rs_default_screen,
             "themes": [t._native() for t in self._themes.values()],
             "command_palette": bool(self.ENABLE_COMMAND_PALETTE),
             "auto_focus": self.AUTO_FOCUS,
@@ -160,6 +161,23 @@ class App(Widget, Generic[ReturnType]):
             "notifications": notifications,
             "tooltips": tooltips,
         }
+
+    def get_default_screen(self) -> Screen[Any]:
+        """The screen the app's own ``compose()`` goes onto (``Screen(id="_default")``)."""
+        return Screen(id="_default")
+
+    def _rs_default_screen(self) -> Screen[Any]:
+        screen = self.get_default_screen()
+        self.__dict__["_default_screen"] = screen
+        return screen
+
+    def _rs_compose(self) -> list[Widget]:
+        children = compose(self)
+        # The widgets go onto the default screen (made just before), their parent in Textual.
+        parent = self.__dict__.get("_default_screen", self)
+        for child in children:
+            child.__dict__["_compose_parent"] = parent
+        return children
 
     # -- running ------------------------------------------------------------------------------
 

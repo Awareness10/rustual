@@ -36,6 +36,8 @@ pub(crate) struct ClassInfo {
     help: Option<&'static str>,
     /// `Screen.AUTO_FOCUS` (screens only).
     auto_focus: Option<&'static str>,
+    /// `ALLOW_MAXIMIZE` (`None`: the base widget's rule).
+    allow_maximize: Option<bool>,
     /// Base widget CSS + Python `DEFAULT_CSS` (the base kind is fixed per class).
     combined_css: std::sync::OnceLock<&'static str>,
     /// Each Python class's `DEFAULT_CSS`: `(source key, css, tie breaker)`.
@@ -123,6 +125,7 @@ pub(crate) fn class_info(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Arc
         bindings,
         help: help.map(leak),
         auto_focus: auto_focus.map(leak),
+        allow_maximize: get("allow_maximize")?.extract()?,
         combined_css: std::sync::OnceLock::new(),
         css_layers,
         native_css_depth,
@@ -578,7 +581,9 @@ impl Widget for PyWidget {
     }
 
     fn allow_maximize(&self) -> Option<bool> {
-        self.base.allow_maximize()
+        self.info
+            .allow_maximize
+            .or_else(|| self.base.allow_maximize())
     }
 
     fn help(&self) -> Option<&str> {

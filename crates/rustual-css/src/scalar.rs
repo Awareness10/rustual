@@ -26,7 +26,7 @@ pub enum Dimension {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scalar {
-    pub value: f32,
+    pub value: f64,
     pub unit: Unit,
 }
 
@@ -36,19 +36,19 @@ impl Scalar {
         unit: Unit::Auto,
     };
 
-    pub const fn cells(v: f32) -> Self {
+    pub const fn cells(v: f64) -> Self {
         Scalar {
             value: v,
             unit: Unit::Cells,
         }
     }
-    pub const fn fr(v: f32) -> Self {
+    pub const fn fr(v: f64) -> Self {
         Scalar {
             value: v,
             unit: Unit::Fraction,
         }
     }
-    pub const fn percent(v: f32) -> Self {
+    pub const fn percent(v: f64) -> Self {
         Scalar {
             value: v,
             unit: Unit::Percent,
@@ -77,20 +77,20 @@ impl Scalar {
         dim: Dimension,
         container: Size,
         viewport: Size,
-        fraction_unit: f32,
-    ) -> f32 {
+        fraction_unit: f64,
+    ) -> f64 {
         let along = |s: Size| match dim {
-            Dimension::Width => s.width as f32,
-            Dimension::Height => s.height as f32,
+            Dimension::Width => s.width as f64,
+            Dimension::Height => s.height as f64,
         };
         match self.unit {
             Unit::Cells => self.value,
             Unit::Fraction => self.value * fraction_unit,
             Unit::Percent => self.value * along(container) / 100.0,
-            Unit::Width => self.value * container.width as f32 / 100.0,
-            Unit::Height => self.value * container.height as f32 / 100.0,
-            Unit::ViewWidth => self.value * viewport.width as f32 / 100.0,
-            Unit::ViewHeight => self.value * viewport.height as f32 / 100.0,
+            Unit::Width => self.value * container.width as f64 / 100.0,
+            Unit::Height => self.value * container.height as f64 / 100.0,
+            Unit::ViewWidth => self.value * viewport.width as f64 / 100.0,
+            Unit::ViewHeight => self.value * viewport.height as f64 / 100.0,
             Unit::Auto => 0.0,
         }
     }
@@ -115,7 +115,7 @@ impl FromStr for Scalar {
         .iter()
         .find_map(|(suffix, unit)| s.strip_suffix(suffix).map(|n| (n, *unit)))
         .unwrap_or((s, Unit::Cells));
-        let value: f32 = num
+        let value: f64 = num
             .trim()
             .parse()
             .map_err(|_| format!("invalid scalar: {s}"))?;

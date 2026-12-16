@@ -192,7 +192,7 @@ impl Canvas {
     }
 
     /// Blend fg and bg of every cell in region towards `color` by `factor` (used for opacity).
-    pub fn blend_region(&mut self, region: Region, color: Color, factor: f32) {
+    pub fn blend_region(&mut self, region: Region, color: Color, factor: f64) {
         self.map_region(region, |c| c.blend(color, factor).with_alpha(c.a));
     }
 

@@ -121,7 +121,7 @@ pub fn is_animatable(property: &str) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Value {
-    Num(f32),
+    Num(f64),
     Scalar(Scalar),
     Color(Color),
     Spacing(Spacing),
@@ -248,7 +248,7 @@ pub(crate) struct Geometry {
 
 /// Resolve a scalar of `field` to cells (`from`: the currently displayed value, where `auto`
 /// / `fr` sizes are known from the layout).
-fn resolve(field: Field, s: Scalar, geo: Geometry, from: bool) -> Option<f32> {
+fn resolve(field: Field, s: Scalar, geo: Geometry, from: bool) -> Option<f64> {
     let (dim, base) = match field {
         Field::OffsetX => (Dimension::Width, geo.own),
         Field::OffsetY => (Dimension::Height, geo.own),
@@ -258,8 +258,8 @@ fn resolve(field: Field, s: Scalar, geo: Geometry, from: bool) -> Option<f32> {
     match s.unit {
         Unit::Cells => Some(s.value),
         Unit::Auto | Unit::Fraction => match (from, field) {
-            (true, Field::Width) => Some(geo.own.width as f32),
-            (true, Field::Height) => Some(geo.own.height as f32),
+            (true, Field::Width) => Some(geo.own.width as f64),
+            (true, Field::Height) => Some(geo.own.height as f64),
             _ => None,
         },
         _ => Some(s.resolve(dim, base, geo.viewport, 1.0)),
@@ -289,8 +289,8 @@ fn endpoints(field: Field, from: Value, to: Value, geo: Geometry) -> Option<(Val
 }
 
 fn lerp(from: Value, to: Value, t: f64) -> Value {
-    let f = |a: f32, b: f32| (a as f64 + (b as f64 - a as f64) * t) as f32;
-    let i = |a: i32, b: i32| f(a as f32, b as f32).round() as i32;
+    let f = |a: f64, b: f64| a + (b - a) * t;
+    let i = |a: i32, b: i32| f(a as f64, b as f64).round() as i32;
     match (from, to) {
         (Value::Num(a), Value::Num(b)) => Value::Num(f(a, b)),
         (Value::Scalar(a), Value::Scalar(b)) => {
@@ -301,7 +301,7 @@ fn lerp(from: Value, to: Value, t: f64) -> Value {
                 unit: b.unit,
             })
         }
-        (Value::Color(a), Value::Color(b)) => Value::Color(a.blend(b, t as f32)),
+        (Value::Color(a), Value::Color(b)) => Value::Color(a.blend(b, t)),
         (Value::Spacing(a), Value::Spacing(b)) => Value::Spacing(Spacing::new(
             i(a.top, b.top),
             i(a.right, b.right),
@@ -310,7 +310,7 @@ fn lerp(from: Value, to: Value, t: f64) -> Value {
         )),
         (Value::Edge(a), Value::Edge(b)) => Value::Edge(BorderEdge {
             kind: b.kind,
-            color: a.color.blend(b.color, t as f32),
+            color: a.color.blend(b.color, t),
         }),
         _ => to,
     }

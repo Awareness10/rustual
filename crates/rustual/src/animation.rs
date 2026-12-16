@@ -10,7 +10,7 @@
 //! ```
 //! # use rustual::prelude::*;
 //! # use std::time::Duration;
-//! # struct MyWidget { glow: f32 }
+//! # struct MyWidget { glow: f64 }
 //! # impl Widget for MyWidget {}
 //! # fn demo(ctx: &mut Ctx, id: NodeId) {
 //! // Generic, callback-driven animation of any widget value (Textual: `self.animate("x", ..)`):
@@ -55,7 +55,7 @@ use tokio::time::Instant;
 pub const FRAME: Duration = Duration::from_nanos(16_666_666);
 
 /// Textual's default scroll speed in cells per second (`widget.py::_scroll_to`).
-pub const SCROLL_SPEED: f32 = 50.0;
+pub const SCROLL_SPEED: f64 = 50.0;
 
 // ---------------------------------------------------------------------------------- easing
 
@@ -102,7 +102,7 @@ pub enum Easing {
     InOutBounce,
     OutBounce,
     /// A custom easing function.
-    Custom(fn(f32) -> f32),
+    Custom(fn(f64) -> f64),
 }
 
 impl Easing {
@@ -195,11 +195,11 @@ impl Easing {
     }
 
     /// Apply the easing to `x` in `[0, 1]`.
-    pub fn apply(&self, x: f32) -> f32 {
+    pub fn apply(&self, x: f64) -> f64 {
         if let Easing::Custom(f) = self {
             return f(x);
         }
-        self.apply_f64(x as f64) as f32
+        self.apply_f64(x)
     }
 
     /// Apply the easing in double precision (Textual computes in Python floats).
@@ -330,7 +330,7 @@ impl Easing {
                 }
             }
             Easing::OutBounce => out_bounce(x),
-            Easing::Custom(f) => f(x as f32) as f64,
+            Easing::Custom(f) => f(x),
         }
     }
 }
@@ -433,7 +433,7 @@ impl StyleProp {
 /// ```
 /// # use rustual::prelude::*;
 /// # use std::time::Duration;
-/// # struct W { x: f32 }
+/// # struct W { x: f64 }
 /// # impl Widget for W {}
 /// # fn demo(ctx: &mut Ctx) {
 /// ctx.animate_value_opts::<W>("x", 0.0, 100.0,
@@ -446,7 +446,7 @@ pub struct AnimateOptions {
     /// Duration (used when `speed` is `None`). Default 1s.
     pub duration: Duration,
     /// Speed in units per second: the duration becomes `|to - from| / speed`.
-    pub speed: Option<f32>,
+    pub speed: Option<f64>,
     /// Wait this long before the animation starts.
     pub delay: Duration,
     pub easing: Easing,
@@ -479,7 +479,7 @@ impl AnimateOptions {
         self
     }
     /// Animate at `speed` units per second instead of a fixed duration.
-    pub fn speed(mut self, speed: f32) -> Self {
+    pub fn speed(mut self, speed: f64) -> Self {
         self.speed = Some(speed);
         self
     }
@@ -497,11 +497,9 @@ impl AnimateOptions {
     }
 
     /// The effective duration of an animation from `from` to `to`.
-    pub fn duration_for(&self, from: f32, to: f32) -> Duration {
+    pub fn duration_for(&self, from: f64, to: f64) -> Duration {
         match self.speed {
-            Some(speed) if speed > 0.0 => {
-                Duration::from_secs_f64(((to - from).abs() / speed) as f64)
-            }
+            Some(speed) if speed > 0.0 => Duration::from_secs_f64((to - from).abs() / speed),
             _ => self.duration,
         }
     }
@@ -515,7 +513,7 @@ const SCROLL_Y: &str = "scroll_y";
 /// Completion callback for [`Ctx::animate_value_with`].
 pub type OnComplete<W> = Box<dyn FnOnce(&mut W, &mut Ctx)>;
 
-pub(crate) type ValueCallback = Box<dyn FnMut(&mut dyn Widget, f32, &mut Ctx)>;
+pub(crate) type ValueCallback = Box<dyn FnMut(&mut dyn Widget, f64, &mut Ctx)>;
 pub(crate) type CompleteCallback = Box<dyn FnOnce(&mut dyn Widget, &mut Ctx)>;
 
 pub(crate) enum Target {
@@ -538,8 +536,8 @@ pub(crate) struct Animation {
     key: String,
     start: Instant,
     duration: Duration,
-    from: f32,
-    to: f32,
+    from: f64,
+    to: f64,
     easing: Easing,
     level: AnimationLevel,
     target: Target,
@@ -550,8 +548,8 @@ pub(crate) struct Animation {
 pub(crate) struct Spec {
     pub node: NodeId,
     pub key: String,
-    pub from: f32,
-    pub to: f32,
+    pub from: f64,
+    pub to: f64,
     pub duration: Duration,
     pub easing: Easing,
     pub level: AnimationLevel,
@@ -726,7 +724,7 @@ impl AppState {
                 a.to
             } else {
                 let eased = a.easing.apply_f64(factor);
-                (a.from as f64 + (a.to as f64 - a.from as f64) * eased) as f32
+                a.from + (a.to - a.from) * eased
             };
             self.apply_value(&mut a, value);
             let live = self.animator.is_live(a.node, &a.key, a.id);
@@ -757,7 +755,7 @@ impl AppState {
         true
     }
 
-    fn apply_value(&mut self, a: &mut Animation, value: f32) {
+    fn apply_value(&mut self, a: &mut Animation, value: f64) {
         let node = a.node;
         match &mut a.target {
             Target::Widget(cb) => {
@@ -815,7 +813,7 @@ impl AppState {
 
     /// Current value of an animatable style property of `node` (inline style, else computed
     /// style, else the layout).
-    fn style_value(&self, node: NodeId, prop: StyleProp) -> f32 {
+    fn style_value(&self, node: NodeId, prop: StyleProp) -> f64 {
         let Some(n) = self.dom.get(node) else {
             return 0.0;
         };
@@ -826,8 +824,8 @@ impl AppState {
             StyleProp::TextOpacity => inl.text_opacity.unwrap_or(st.get_text_opacity()),
             StyleProp::OffsetX => cells(inl.offset_x).or(cells(st.offset_x)).unwrap_or(0.0),
             StyleProp::OffsetY => cells(inl.offset_y).or(cells(st.offset_y)).unwrap_or(0.0),
-            StyleProp::Width => n.layout.region.width as f32,
-            StyleProp::Height => n.layout.region.height as f32,
+            StyleProp::Width => n.layout.region.width as f64,
+            StyleProp::Height => n.layout.region.height as f64,
             StyleProp::Background
             | StyleProp::Color
             | StyleProp::Tint
@@ -887,13 +885,13 @@ impl AppState {
                 continue;
             }
             let duration = duration.unwrap_or_else(|| {
-                Duration::from_secs_f32((to - from).abs() as f32 / SCROLL_SPEED)
+                Duration::from_secs_f64((to - from).abs() as f64 / SCROLL_SPEED)
             });
             self.start_animation(Spec {
                 node,
                 key: if vertical { SCROLL_Y } else { SCROLL_X }.to_string(),
-                from: from as f32,
-                to: to as f32,
+                from: from as f64,
+                to: to as f64,
                 duration,
                 easing,
                 level: AnimationLevel::Basic,
@@ -905,7 +903,7 @@ impl AppState {
     }
 }
 
-fn downcast_value<W: Widget>(mut f: impl FnMut(&mut W, f32, &mut Ctx) + 'static) -> ValueCallback {
+fn downcast_value<W: Widget>(mut f: impl FnMut(&mut W, f64, &mut Ctx) + 'static) -> ValueCallback {
     Box::new(move |w, v, ctx| {
         if let Some(w) = crate::widget::downcast_mut::<W>(w) {
             f(w, v, ctx)
@@ -931,11 +929,11 @@ impl<'a> Ctx<'a> {
     pub fn animate_value<W: Widget>(
         &mut self,
         key: &str,
-        from: f32,
-        to: f32,
+        from: f64,
+        to: f64,
         duration: Duration,
         easing: Easing,
-        f: impl FnMut(&mut W, f32, &mut Ctx) + 'static,
+        f: impl FnMut(&mut W, f64, &mut Ctx) + 'static,
     ) -> AnimationId {
         let node = self.node;
         self.app.start_animation(Spec {
@@ -958,12 +956,12 @@ impl<'a> Ctx<'a> {
     pub fn animate_value_with<W: Widget>(
         &mut self,
         key: &str,
-        from: f32,
-        to: f32,
+        from: f64,
+        to: f64,
         duration: Duration,
         easing: Easing,
         level: AnimationLevel,
-        f: impl FnMut(&mut W, f32, &mut Ctx) + 'static,
+        f: impl FnMut(&mut W, f64, &mut Ctx) + 'static,
         on_complete: Option<OnComplete<W>>,
     ) -> AnimationId {
         let node = self.node;
@@ -987,7 +985,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         id: NodeId,
         prop: StyleProp,
-        to: f32,
+        to: f64,
         duration: Duration,
         easing: Easing,
     ) -> AnimationId {
@@ -1000,8 +998,8 @@ impl<'a> Ctx<'a> {
         &mut self,
         id: NodeId,
         prop: StyleProp,
-        from: f32,
-        to: f32,
+        from: f64,
+        to: f64,
         duration: Duration,
         easing: Easing,
     ) -> AnimationId {
@@ -1024,10 +1022,10 @@ impl<'a> Ctx<'a> {
     pub fn animate_value_opts<W: Widget>(
         &mut self,
         key: &str,
-        from: f32,
-        to: f32,
+        from: f64,
+        to: f64,
         opts: AnimateOptions,
-        f: impl FnMut(&mut W, f32, &mut Ctx) + 'static,
+        f: impl FnMut(&mut W, f64, &mut Ctx) + 'static,
         on_complete: Option<OnComplete<W>>,
     ) -> AnimationId {
         let node = self.node;
@@ -1051,7 +1049,7 @@ impl<'a> Ctx<'a> {
         &mut self,
         id: NodeId,
         prop: StyleProp,
-        to: f32,
+        to: f64,
         opts: AnimateOptions,
     ) -> AnimationId {
         let from = self.app.style_value(id, prop);
@@ -1177,7 +1175,7 @@ impl crate::app::App {
 mod tests {
     use super::*;
 
-    fn close(a: f32, b: f32) -> bool {
+    fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-5
     }
 
@@ -1197,7 +1195,7 @@ mod tests {
     #[test]
     fn known_values() {
         // Values computed with Python's textual._easing.EASING.
-        let cases: &[(&str, f32, f32)] = &[
+        let cases: &[(&str, f64, f64)] = &[
             ("linear", 0.25, 0.25),
             ("round", 0.49, 0.0),
             ("round", 0.5, 1.0),
@@ -1253,7 +1251,7 @@ mod tests {
         assert_eq!(Easing::default().name(), "in_out_cubic");
         assert_eq!(Easing::DEFAULT_SCROLL.name(), "out_cubic");
         assert_eq!("linear".parse::<Easing>().unwrap().name(), "linear");
-        fn half(x: f32) -> f32 {
+        fn half(x: f64) -> f64 {
             x / 2.0
         }
         assert_eq!(Easing::Custom(half).apply(0.5), 0.25);

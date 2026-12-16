@@ -187,7 +187,7 @@ mod tests {
     use crate::styles::ColorValue;
     use rustual_render::Color;
 
-    fn width(s: &Styles) -> Option<f32> {
+    fn width(s: &Styles) -> Option<f64> {
         s.width.map(|w| w.value)
     }
 

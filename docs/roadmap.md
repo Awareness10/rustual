@@ -18,37 +18,10 @@ and `mother` need a web API / an LLM). Textual's demo now runs too (see below).
   projects, game, widgets and code screens match Textual's as text (and closely in SVG screenshots).
   Left over: a few colors are off by a couple of units (disabled `Button` text), and `self.parent` inside an
   `App`'s own `compose()` is the app, not the default screen.
-- [ ] **Demo interactions** (M): drive the demo further (maximize with `ctrl+a`, tab switching, game moves,
-  theme switches, the command palette) and compare with Textual.
-- [ ] **Real-terminal QA pass** (M): mouse, resize, true color, wide characters and performance in kitty,
-  WezTerm, Alacritty, GNOME Terminal, tmux and Windows Terminal (so far: headless, a pyte emulator, SVG
-  screenshots, and the side-by-side examples).
-
-## Releases & production readiness
-
-- [ ] **More wheel targets** (S): Linux aarch64 (manylinux + musllinux) and Windows arm64 in `release.yml`.
-- [ ] **Kitty keyboard protocol** (S): enable crossterm's keyboard enhancement flags where supported, so keys
-  like `ctrl+enter`, `shift+enter` and key releases are distinguishable.
-- [ ] **Windows support check** (S): the test suite passes on Windows in CI; still run the examples in a real
-  Windows terminal (suspend is unix-only).
-- [ ] **Public API review** (M): naming consistency (`get_value` vs `value`, builder vs setter patterns,
-  which methods take `ctx`), `#[non_exhaustive]` on public enums, hide internals that leaked as `pub`.
-- [ ] **Rustdoc pass** (M): a crate-level tutorial and docs on every public widget. Done: all doc examples
-  are compiled doc-tests (`no_run` only where they start a terminal) and `cargo doc` runs warning-free in
-  CI.
-- [ ] **Clipboard fallback** (S): copy now goes through the app (OSC 52 + per-app clipboard), but paste still
-  falls back to a process-global clipboard shared by Input/TextArea; remove the global so parallel tests
-  can't race.
-
-## Core
-
-- [ ] **Text selection & copy across widgets** (L): Textual's screen-wide mouse selection (`ALLOW_SELECT`,
-  `text_select_all`, `selection` component styles), copy via OSC 52.
-- [ ] **Inline mode** (L): `App.run(inline=True)` rendering below the prompt without the alternate screen.
-- [ ] **Devtools** (L): `textual console`-style log sink, `log()` API, DOM inspector.
-- [ ] **CSS hot reload** (S): watch `css_path` files and re-apply on change (Textual `--dev`).
-- [ ] **Unsupported CSS properties** (M): `constrain`, `overlay: screen` (would simplify
-  Select and the command palette), `expand`, `line-pad`, `pointer` (mouse cursor shapes via OSC 22).
+- [x] **Demo interactions** (M): maximize, tab switching, game start/moves, Select, theme switch and
+  the command palette match Textual cell for cell (per-screen focus, overlay owners, f64 colors,
+  `line-pad`, backgrounds from the ancestor chain).
+- [ ] **CSS leftovers** (S): `expand`, `pointer` (mouse cursor shapes via OSC 22).
 - [ ] **Snapshot testing** (M): SVG snapshot compare helper (`pilot.assert_snapshot("name")` storing
   baselines), like pytest-textual-snapshot.
 - [ ] **`@click` links** (S): `link-*-hover` styles; `@mouse.down` / `@mouse.up` handlers.

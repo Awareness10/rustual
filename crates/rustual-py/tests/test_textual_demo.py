@@ -248,3 +248,127 @@ async def test_keyline_draws_grid_lines() -> None:
         assert lines[0].startswith("┏━━━━┳━━━━┓")
         assert lines[1].startswith("┃a   ┃b   ┃")
         assert lines[3].startswith("┣━━━━╋━━━━┫")
+
+
+async def test_focus_is_per_screen_under_a_modal() -> None:
+    from rustual.screen import ModalScreen
+
+    class Dialog(ModalScreen):
+        def compose(self) -> ComposeResult:
+            yield Button("OK", id="ok")
+
+    class FocusApp(App):
+        def compose(self) -> ComposeResult:
+            with Vertical(id="box"):
+                yield Button("A", id="a")
+                yield Button("B", id="b")
+
+    app = FocusApp()
+    async with app.run_test() as pilot:
+        home = app.screen
+        a = app.query_one("#a")
+        assert a.has_focus and a.has_pseudo_class("focus")
+        await app.push_screen(Dialog())
+        await pilot.pause()
+        assert app.focused is app.screen.query_one("#ok")
+        # As in Textual, the screen beneath keeps its focused widget.
+        assert home.focused is a
+        assert a.has_focus and a.has_pseudo_classes({"focus", "enabled"})
+        assert app.query_one("#box").has_focus_within
+        # Focusing a widget there sets that screen's focus, restored when it's on top again.
+        home.query_one("#b").focus()
+        await pilot.pause()
+        assert app.focused is app.screen.query_one("#ok")
+        app.pop_screen()
+        await pilot.pause()
+        assert app.focused is home.query_one("#b")
+
+
+async def test_app_compose_goes_onto_the_default_screen() -> None:
+    seen: list[tuple[str, str]] = []
+
+    class Probe(Static):
+        def compose(self) -> ComposeResult:
+            seen.append((type(self.parent).__name__, type(self.screen).__name__))
+            yield Label("x")
+
+    class Main(Screen):
+        pass
+
+    class DefaultApp(App):
+        def get_default_screen(self) -> Screen:
+            return Main(id="main")
+
+        def compose(self) -> ComposeResult:
+            yield Probe()
+
+    app = DefaultApp()
+    async with app.run_test():
+        assert seen == [("Main", "Main")]
+        assert isinstance(app.screen, Main) and app.screen.id == "main"
+        assert app.query_one(Probe).parent is app.screen
+
+    class PlainApp(App):
+        def compose(self) -> ComposeResult:
+            yield Label("x")
+
+    plain = PlainApp()
+    async with plain.run_test():
+        assert plain.screen.id == "_default"
+
+
+async def test_allow_maximize() -> None:
+    class Card(Static, can_focus=False):
+        ALLOW_MAXIMIZE = True
+
+    class MaxApp(App):
+        def compose(self) -> ComposeResult:
+            with VerticalScroll(id="scroll"):
+                yield Card("card", id="card")
+                yield Button("B", id="b")
+
+    app = MaxApp()
+    async with app.run_test():
+        # Textual: `ScrollableContainer.ALLOW_MAXIMIZE = False`; otherwise ALLOW_MAXIMIZE, else
+        # whether the widget can take focus.
+        assert not app.query_one("#scroll").allow_maximize
+        assert app.query_one("#card").allow_maximize
+        assert app.query_one("#b").allow_maximize
+        assert app.screen.maximize(app.query_one("#card"))
+        assert app.screen.maximized is app.query_one("#card")
+
+
+async def test_pause_lets_asyncio_sleeps_run_on_time() -> None:
+    import time
+
+    durations: list[float] = []
+
+    class SleepApp(App):
+        async def on_mount(self) -> None:
+            self.run_worker(self.ticker())
+
+        async def ticker(self) -> None:
+            for _ in range(10):
+                t = time.monotonic()
+                await asyncio.sleep(0.05)
+                durations.append(time.monotonic() - t)
+
+    app = SleepApp()
+    async with app.run_test() as pilot:
+        await pilot.pause(0.8)
+    assert len(durations) == 10
+    assert max(durations) < 0.075, durations
+
+
+async def test_pilot_cells() -> None:
+    class CellApp(App):
+        CSS = "Label { color: #ff0000; background: #0000ff; text-style: bold; }"
+
+        def compose(self) -> ComposeResult:
+            yield Label("hi")
+
+    app = CellApp()
+    async with app.run_test(size=(10, 2)) as pilot:
+        row = pilot._cells()[0]
+        assert row[0] == ("h", "#FF0000", "#0000FF", 1)
+        assert row[1][0] == "i"

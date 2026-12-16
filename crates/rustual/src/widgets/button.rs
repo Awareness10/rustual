@@ -430,7 +430,8 @@ impl Widget for Button {
 
     fn content_width(&self, _ctx: &RenderCtx) -> Option<i32> {
         let plain = Text::from_markup(&self.label).plain_text();
-        Some(plain.lines().map(cell_len).max().unwrap_or(0) + 2)
+        // The label's own width; `line-pad: 1` adds the blank cell at each end.
+        Some(plain.lines().map(cell_len).max().unwrap_or(0))
     }
 
     fn render(&self, ctx: &RenderCtx) -> Content {

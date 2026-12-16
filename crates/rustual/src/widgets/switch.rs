@@ -92,7 +92,7 @@ pub struct Changed {
 pub struct Switch {
     value: bool,
     /// 0.0 (off) ..= 1.0 (on).
-    slider_position: f32,
+    slider_position: f64,
     animate: bool,
 }
 
@@ -123,7 +123,7 @@ impl Switch {
     }
 
     /// Slider position: 0.0 (off) ..= 1.0 (on); in between while sliding.
-    pub fn slider_position(&self) -> f32 {
+    pub fn slider_position(&self) -> f64 {
         self.slider_position
     }
 
@@ -171,9 +171,9 @@ impl Switch {
 /// Render a horizontal bar of `size` cells (port of `ScrollBarRender.render_bar`).
 fn render_bar(
     size: i32,
-    virtual_size: f32,
-    window_size: f32,
-    position: f32,
+    virtual_size: f64,
+    window_size: f64,
+    position: f64,
     back: Option<rustual_render::Color>,
     bar: Option<rustual_render::Color>,
 ) -> Strip {
@@ -185,15 +185,15 @@ fn render_bar(
     if size <= 0 {
         return Strip::default();
     }
-    if window_size == 0.0 || virtual_size == 0.0 || size as f32 == virtual_size {
+    if window_size == 0.0 || virtual_size == 0.0 || size as f64 == virtual_size {
         return Strip::blank(size, back_style);
     }
-    let bar_ratio = virtual_size / size as f32;
+    let bar_ratio = virtual_size / size as f64;
     let thumb_size = (window_size / bar_ratio).max(1.0);
     let position_ratio = position / (virtual_size - window_size);
-    let position = (size as f32 - thumb_size) * position_ratio;
-    let start = (position * len_bars as f32) as i32;
-    let end = start + (thumb_size * len_bars as f32).ceil() as i32;
+    let position = (size as f64 - thumb_size) * position_ratio;
+    let start = (position * len_bars as f64) as i32;
+    let end = start + (thumb_size * len_bars as f64).ceil() as i32;
     let (start_index, start_bar) = (start.max(0) / len_bars, start.max(0) % len_bars);
     let (end_index, end_bar) = (end.max(0) / len_bars, end.max(0) % len_bars);
 

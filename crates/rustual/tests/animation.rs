@@ -8,13 +8,13 @@ fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
-fn close(a: f32, b: f32) -> bool {
+fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-3
 }
 
 #[derive(Default)]
 struct Probe {
-    value: f32,
+    value: f64,
     frames: usize,
     completed: Vec<&'static str>,
 }
@@ -56,7 +56,7 @@ fn probe(p: &Pilot) -> &Probe {
     p.query_one::<Probe>("#p").unwrap()
 }
 
-async fn start(p: &mut Pilot, key: &'static str, from: f32, to: f32, d: u64, easing: Easing) {
+async fn start(p: &mut Pilot, key: &'static str, from: f64, to: f64, d: u64, easing: Easing) {
     p.with::<Probe, _>("#p", move |_w, ctx| {
         ctx.animate_value_with::<Probe>(
             key,

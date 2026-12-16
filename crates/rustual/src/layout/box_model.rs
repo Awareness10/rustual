@@ -30,7 +30,7 @@ pub(crate) fn resolve_scalar(
     viewport: Size,
     fraction_unit: f64,
 ) -> f64 {
-    let v = s.value as f64;
+    let v = s.value;
     match s.unit {
         Unit::Cells => v,
         Unit::Fraction => v * fraction_unit,
@@ -198,14 +198,17 @@ impl<'a> LayoutCx<'a> {
             return 0;
         };
         let ctx = self.render_ctx(id, container);
+        // `line-pad` cells on both sides of each line (Textual `Content.get_optimal_width`).
+        let line_pad = self.styles(id).get_line_pad() * 2;
         if let Some(w) = widget.content_width(&ctx) {
-            return w.max(0);
+            return w.max(0) + line_pad;
         }
-        match widget.render(&ctx) {
-            Content::Empty => 0,
-            Content::Text(t) => t.cell_len(),
-            Content::Lines(lines) => lines.iter().map(|l| l.cell_len()).max().unwrap_or(0),
-        }
+        line_pad
+            + match widget.render(&ctx) {
+                Content::Empty => 0,
+                Content::Text(t) => t.cell_len(),
+                Content::Lines(lines) => lines.iter().map(|l| l.cell_len()).max().unwrap_or(0),
+            }
     }
 
     /// Content height at the given content width (`Widget.get_content_height`).
@@ -238,6 +241,8 @@ impl<'a> LayoutCx<'a> {
         let Some(widget) = self.dom.get(id).and_then(|n| n.widget()) else {
             return 0;
         };
+        // Text wraps inside the `line-pad` cells (Textual `Content.get_height`).
+        let width = (width - self.styles(id).get_line_pad() * 2).max(1);
         let ctx = self.render_ctx(id, Size::new(width, container.height));
         if let Some(h) = widget.content_height(&ctx, width) {
             return h.max(0);
@@ -501,7 +506,7 @@ impl<'a> LayoutCx<'a> {
             })
             .collect();
         let mut resolved: Vec<Option<f64>> = vec![None; entries.len()];
-        let mut remaining_fraction: f64 = entries.iter().map(|(s, _, _)| s.value as f64).sum();
+        let mut remaining_fraction: f64 = entries.iter().map(|(s, _, _)| s.value).sum();
         while remaining_fraction > 0.0 {
             let mut changed = false;
             let resolve_fraction = remaining_space / remaining_fraction;
@@ -512,12 +517,12 @@ impl<'a> LayoutCx<'a> {
                 let value = resolve_scalar(scalar, dim, size, vp, resolve_fraction);
                 if let Some(mn) = min_v.filter(|mn| value < *mn) {
                     remaining_space -= mn;
-                    remaining_fraction -= scalar.value as f64;
+                    remaining_fraction -= scalar.value;
                     resolved[i] = Some(mn);
                     changed = true;
                 } else if let Some(mx) = max_v.filter(|mx| value > *mx) {
                     remaining_space -= mx;
-                    remaining_fraction -= scalar.value as f64;
+                    remaining_fraction -= scalar.value;
                     resolved[i] = Some(mx);
                     changed = true;
                 }
@@ -557,7 +562,7 @@ pub(crate) fn resolve_tracks(
         .iter()
         .zip(&resolved)
         .filter(|(_, r)| r.is_none())
-        .map(|(s, _)| s.value as f64)
+        .map(|(s, _)| s.value)
         .sum();
     let total_gutter = gutter * (dimensions.len() as i32 - 1);
     let values: Vec<f64> = if total_fraction > 0.0 {
@@ -567,7 +572,7 @@ pub(crate) fn resolve_tracks(
         dimensions
             .iter()
             .zip(&resolved)
-            .map(|(s, r)| r.unwrap_or(s.value as f64 * unit))
+            .map(|(s, r)| r.unwrap_or(s.value * unit))
             .collect()
     } else {
         resolved.iter().map(|r| r.unwrap_or(0.0)).collect()

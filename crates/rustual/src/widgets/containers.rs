@@ -53,6 +53,11 @@ macro_rules! scroll_container {
                 true
             }
 
+            // Textual: `ScrollableContainer.ALLOW_MAXIMIZE = False`.
+            fn allow_maximize(&self) -> Option<bool> {
+                Some(false)
+            }
+
             fn bindings(&self) -> Vec<Binding> {
                 scroll_bindings()
             }

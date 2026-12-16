@@ -20,6 +20,20 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
   async `get_suggestion`, cache, `SuggestionReady`).
 - `Log(highlight=True)` highlights lines with Rich's `ReprHighlighter` (it was accepted and
   ignored).
+- `line-pad: <n>` (was parsed and ignored): text wraps `2 * n` cells narrower and each line is
+  padded with `n` cells in the line's style on both sides, as in Textual (`Button` uses
+  `line-pad: 1`, so a focused button's reverse style covers its padding).
+- `App::default_screen(factory)` and Python's `App.get_default_screen()` (Textual's): the screen
+  the root's / app's `compose()` goes onto, made first; the default is `Screen(id="_default")` in
+  Python.
+- `Ctx::push_overlay`: a modal screen that is part of the widget pushing it (as Textual mounts
+  overlays such as `Select`'s list as the widget's children); focus inside it is focus within
+  that widget.
+- `Dom::screen_focus` / `Dom::focus_for` / `Dom::focus_within`, `RenderCtx::component_padding`,
+  `RenderCtx::markup_class_style`, `widget::tinted_background`, `widget::text_style_over` and a
+  public `screens::allow_maximize`.
+- Python: `Widget.has_pseudo_class` / `has_pseudo_classes`, `Widget.allow_maximize`, and
+  `ALLOW_MAXIMIZE` on Python classes is honoured (it was ignored: only `can_focus` counted).
 - `ItemGrid` options from Textual: `min_column_width`, `max_column_width`, `stretch_height`,
   `regular` (Rust builders and fields, Python keyword arguments and properties).
 - `Ctx::anchor` / `release_anchor` / `is_anchored` / `is_scrolling` and Python's
@@ -41,7 +55,29 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
 - Python: a Rich renderable in an auto-width widget is as wide as its `__rich_measure__` says
   (like Textual's `measure`), so e.g. a `Static(Syntax(...))` with long lines scrolls
   horizontally instead of being clipped to the container.
-- Python: `self.parent` works inside `compose()` of a screen or widget.
+- Python: `self.parent` works inside `compose()` of a screen or widget; for the widgets an app
+  composes it is the default screen (as in Textual), and `self.screen` works there too.
+- Focus is per screen, as in Textual: under a pushed screen, the screen beneath keeps its focused
+  widget for `:focus` / `:focus-within`, `has_focus` and `Screen.focused`, and focusing a widget
+  there makes it that screen's focus (restored when it is on top again) instead of taking focus
+  from the top screen.
+- Colors and CSS numbers use double precision like Textual's Python floats, so blended colors no
+  longer come out a unit off.
+- Backgrounds follow Textual's `background_colors`: `background-tint` is applied in the ancestor
+  chain (children show the tinted color), a translucent widget background composites over its
+  ancestors' colors rather than over what is drawn beneath (e.g. a dimmed screen under a modal),
+  and a maximized widget sits on its ancestors' background.
+- Text colors with alpha resolve over the background actually painted (also for markup classes
+  such as Markdown's `code_inline`, which use Textual's partial style), and border titles and
+  subtitles default to the border color instead of the text color.
+- `dim` text is resolved to a color before a translucent screen above dims it, as Textual's
+  filters do.
+- `Select`'s list pads each option inside its highlight (`.option-list--option { padding: 0 1 }`)
+  and takes focus from the `Select`, which keeps `:focus-within`.
+- `VerticalScroll` / `HorizontalScroll` / `ScrollableContainer` may not be maximized (Textual's
+  `ALLOW_MAXIMIZE = False`).
+- Python: `Pilot.pause(delay)` sleeps on asyncio, so workers' `asyncio.sleep` calls wake on time
+  during a test (they were up to ~30 ms late each).
 
 ### Fixed
 - Python: a `Color` assigned to an inline style (e.g. `styles.keyline = ("thin", color)`) is

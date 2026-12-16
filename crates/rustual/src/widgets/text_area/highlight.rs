@@ -84,7 +84,7 @@ impl KeywordHighlighter {
                 constants: vec!["true", "false", "self", "Self", "None", "Some", "Ok", "Err"],
                 types: vec![
                     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128",
-                    "usize", "f32", "f64", "bool", "char", "str", "String", "Vec", "Option",
+                    "usize", "f64", "f64", "bool", "char", "str", "String", "Vec", "Option",
                     "Result", "Box",
                 ],
                 line_comments: vec!["//"],

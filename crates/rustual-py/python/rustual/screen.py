@@ -107,7 +107,8 @@ class Screen(Widget, Generic[ScreenResultType]):
 
     @property
     def focused(self) -> Widget | None:
-        node = native.focused()
+        # Per screen: a screen under another keeps the widget it had focused (as in Textual).
+        node = native.focus_for(self._node) if self.is_mounted else None
         if node is None:
             return None
         widget = _widget_for(node)

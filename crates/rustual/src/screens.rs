@@ -72,6 +72,8 @@ pub(crate) struct ScreenState {
     pub covers: Vec<NodeId>,
     /// `escape` minimizes a maximized widget (Textual: `App.ESCAPE_TO_MINIMIZE`).
     pub escape_to_minimize: bool,
+    /// [`App::default_screen`] (Textual: `App.get_default_screen`).
+    pub default_screen: Option<ScreenFactory>,
 }
 
 impl Default for ScreenState {
@@ -85,6 +87,7 @@ impl Default for ScreenState {
             default_mode: None,
             covers: Vec::new(),
             escape_to_minimize: true,
+            default_screen: None,
         }
     }
 }
@@ -114,6 +117,15 @@ impl App {
             .screens_ext
             .named
             .insert(name.to_string(), (f, true));
+        self
+    }
+
+    /// The app's default screen (Textual: `App.get_default_screen`), made once at startup
+    /// before the root's `compose()`, whose widgets are added to it. Default: a plain
+    /// [`Screen`](crate::screen::Screen).
+    pub fn default_screen<C: Into<Child>>(mut self, factory: impl Fn() -> C + 'static) -> Self {
+        let f: ScreenFactory = Rc::new(move || factory().into());
+        self.state.screens_ext.default_screen = Some(f);
         self
     }
 
@@ -160,7 +172,7 @@ pub(crate) fn is_installed(state: &AppState, screen: NodeId) -> bool {
 pub(crate) fn suspend_screen(state: &mut AppState, screen: NodeId) {
     if let Some(f) = state.dom.focused {
         if state.dom.screen_of(f) == Some(screen) {
-            state.screen_focus.insert(screen, f);
+            state.dom.screen_focus.insert(screen, f);
             state.set_focus(None);
         }
     }
@@ -171,6 +183,7 @@ pub(crate) fn suspend_screen(state: &mut AppState, screen: NodeId) {
 /// Make `screen` (already in the DOM) the top of the stack, restoring its focus.
 fn resume_screen(state: &mut AppState, screen: NodeId) {
     let f = state
+        .dom
         .screen_focus
         .remove(&screen)
         .filter(|f| state.dom.contains(*f) && state.dom.screen_of(*f) == Some(screen));
@@ -195,7 +208,7 @@ fn push_existing(state: &mut AppState, pusher: NodeId, screen: NodeId) -> NodeId
         return screen;
     }
     if let (Some(top), Some(f)) = (state.active_screen(), state.dom.focused) {
-        state.screen_focus.insert(top, f);
+        state.dom.screen_focus.insert(top, f);
     }
     crate::tooltip::clear(state);
     state.screens.push(screen);
@@ -323,7 +336,9 @@ pub(crate) fn switch_mode(state: &mut AppState, mode: &str) -> bool {
 
 // ---------------------------------------------------------------------------------- maximize
 
-pub(crate) fn allow_maximize(dom: &Dom, id: NodeId) -> bool {
+/// Whether `id` may be maximized (Textual `Widget.allow_maximize`): its `ALLOW_MAXIMIZE`, else
+/// whether it can take focus.
+pub fn allow_maximize(dom: &Dom, id: NodeId) -> bool {
     let Some(node) = dom.get(id) else {
         return false;
     };
