@@ -8,6 +8,10 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
 ## Unreleased
 
 ### Added
+- `scripts/usage_coverage.py`: usage-weighted API coverage. It scans popular Textual apps and
+  Textual's examples and docs (statically, with type inference for `self`, `query_one(T)`,
+  annotations and Textual's return types) and reports the share of the Textual names they use
+  that work in rustual-py, with the missing ones ranked by how many apps use them.
 - Python: `widget.styles.<property>` reads styles as Textual does: the widget's own CSS rules
   and inline styles (inherited values don't count), else the property's default, in Textual's
   types: `Color` (now with `ansi` / `auto` and Textual's repr), `Scalar` / `ScalarOffset`
@@ -16,7 +20,6 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
   `(h, v)` tuples for `align` / `content_align`. `styles.has_rule()` / `get_rule()`; before
   mounting, the inline styles set so far are read the same way. Unknown names raise
   `AttributeError` (they returned `None`); `dir(widget.styles)` lists the properties.
-  `scripts/api_coverage.py` now measures `widget.styles` and `textual.css.scalar`.
 - Textual's demo (`python -m textual`) runs on rustual-py with only its imports changed; its home,
   projects, game, widgets and code screens render like Textual's.
 - `keyline: <none|thin|heavy|double> [<color>] [<alpha>%]` (was parsed and ignored): a grid with
@@ -58,6 +61,10 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
   `Color.css`.
 
 ### Changed
+- `scripts/api_coverage.py` counts each name once, under the Textual class that defines it
+  (`Screen` no longer recounts `Widget`'s names, and a name inherited by several widgets counts
+  once), measures `widget.styles` and `textual.css.scalar`, and lists names that exist but only
+  partly match (stubs, missing parameters, a property for a method).
 - `%` in `offset` and `grid-rows` / `grid-columns` stays `Unit::Percent` (resolved along the
   property's axis), as in Textual, instead of becoming `w` / `h`.
 - `Styles::link_color` / `link_color_hover` are `ColorValue`s: `auto` (Textual's `$link-color` is

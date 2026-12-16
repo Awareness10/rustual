@@ -260,19 +260,19 @@ class Styles:
         # Before mounting: what was set inline (parsed as when applied), else the default.
         return _style_read.read_css(_inline_css(widget), key)
 
-    def has_rule(self, rule: str) -> bool:
-        """Whether the widget's own CSS rules or inline styles set ``rule``."""
+    def has_rule(self, rule_name: str) -> bool:
+        """Whether the widget's own CSS rules or inline styles set ``rule_name``."""
         from .css import _style_read
 
         widget: Widget = object.__getattribute__(self, "_widget")
-        key = rule.replace("-", "_")
+        key = rule_name.replace("-", "_")
         if widget.is_mounted:
             return _style_read.has_rule(widget._node, key)
         return _style_read.has_rule_css(_inline_css(widget), key)
 
-    def get_rule(self, rule: str, default: Any = None) -> Any:
-        """The value of ``rule`` if the widget's own rules set it, else ``default``."""
-        return getattr(self, rule.replace("-", "_")) if self.has_rule(rule) else default
+    def get_rule(self, rule_name: str, default: Any = None) -> Any:
+        """The value of ``rule_name`` if the widget's own rules set it, else ``default``."""
+        return getattr(self, rule_name.replace("-", "_")) if self.has_rule(rule_name) else default
 
     def parse_inline(self, css: str) -> None:
         widget: Widget = object.__getattribute__(self, "_widget")
