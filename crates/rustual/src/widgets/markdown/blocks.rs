@@ -246,7 +246,12 @@ MarkdownBlockQuote > MarkdownBlockQuote {
 block_container!(
     /// An unordered list; contains [`MarkdownListItem`]s.
     MarkdownBulletList,
-    ["MarkdownBulletList", "MarkdownList", "MarkdownBlock", "Static"],
+    [
+        "MarkdownBulletList",
+        "MarkdownList",
+        "MarkdownBlock",
+        "Static"
+    ],
     "
 MarkdownList {
     width: 1fr;
@@ -265,7 +270,12 @@ MarkdownBulletList {
 block_container!(
     /// An ordered list; contains [`MarkdownListItem`]s.
     MarkdownOrderedList,
-    ["MarkdownOrderedList", "MarkdownList", "MarkdownBlock", "Static"],
+    [
+        "MarkdownOrderedList",
+        "MarkdownList",
+        "MarkdownBlock",
+        "Static"
+    ],
     "
 MarkdownOrderedList {
     margin: 0 0 1 0;
