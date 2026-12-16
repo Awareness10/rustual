@@ -74,6 +74,25 @@ pub(crate) fn rich_lines(
     Ok(out)
 }
 
+static MEASURE_WIDTH: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+/// The auto width of a Rich renderable in a container `width` wide, from its
+/// `__rich_measure__` like Textual's `measure()` (`None` if it has none).
+pub(crate) fn rich_measure(
+    py: Python<'_>,
+    renderable: &Bound<'_, PyAny>,
+    width: i32,
+) -> PyResult<Option<i32>> {
+    let f = MEASURE_WIDTH.get_or_try_init(py, || -> PyResult<Py<PyAny>> {
+        Ok(py
+            .import("rustual._rich")?
+            .getattr("measure_width")?
+            .unbind())
+    })?;
+    let _guard = crate::bridge::push(crate::bridge::blocked_frame());
+    f.bind(py).call1((renderable, width.max(1)))?.extract()
+}
+
 /// Hosts a text widget (`Static`, `Label`) and optionally a Rich renderable shown instead of
 /// its text. Everything else delegates to the inner widget.
 pub(crate) struct RichHost {
@@ -142,11 +161,18 @@ impl Widget for RichHost {
         }
     }
     fn content_width(&self, ctx: &RenderCtx) -> Option<i32> {
-        match self.rich {
-            Some(_) => self
-                .lines(ctx.size.width, None)
+        let Some(rich) = self.rich.as_ref() else {
+            return self.inner.content_width(ctx);
+        };
+        // Textual measures the renderable (`__rich_measure__`), which may be wider than the
+        // container; otherwise use the widest line rendered at the container width.
+        let width = ctx.size.width;
+        let measured = crate::bridge::call_py(|py| rich_measure(py, rich.bind(py), width));
+        match measured.flatten() {
+            Some(w) => Some(w),
+            None => self
+                .lines(width, None)
                 .map(|l| l.iter().map(Strip::cell_len).max().unwrap_or(0)),
-            None => self.inner.content_width(ctx),
         }
     }
     fn content_height(&self, ctx: &RenderCtx, width: i32) -> Option<i32> {

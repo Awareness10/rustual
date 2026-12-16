@@ -150,8 +150,24 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
     paint_border(canvas, border, region, clip, inner_bg, outer_bg);
     paint_labels(canvas, dom, env, id, node, inner_bg, outer_bg, fg, clip);
 
-    // 3. content (+ hatch over its blank cells)
+    // 3. content (+ hatch over its blank cells; keylines, which Textual renders as a
+    // container's content)
     paint_content(canvas, dom, env, id, node, clip);
+    if let Some(keyline) = styles.get_keyline() {
+        let base_bg = dom
+            .parent(id)
+            .map(|p| crate::widget::effective_background(dom, p))
+            .unwrap_or(outer_bg);
+        crate::keyline::paint(
+            canvas,
+            dom,
+            id,
+            keyline,
+            layout.content_region,
+            clip,
+            base_bg,
+        );
+    }
     if let Some(hatch) = styles.get_hatch() {
         paint_hatch(
             canvas,

@@ -8,7 +8,6 @@ use rustual_render::{BorderKind, Color, Spacing, Style};
 /// Properties Textual supports that rustual does not model. Declarations of these are
 /// accepted and ignored so real Textual CSS loads without errors.
 pub const IGNORED_PROPERTIES: &[&str] = &[
-    "keyline",
     "pointer",
     "constrain",
     "constrain-x",
@@ -129,6 +128,7 @@ impl Styles {
             "background-tint" => self.background_tint = Some(plain_color(name, t)?),
             "tint" => self.tint = Some(plain_color(name, t)?),
             "hatch" => self.hatch = Some(hatch(name, t)?),
+            "keyline" => self.keyline = Some(keyline(name, t)?),
             "opacity" => self.opacity = Some(fraction(name, t)?),
             "text-opacity" => self.text_opacity = Some(fraction(name, t)?),
             "text-style" => self.text_style = Some(text_style(t)?),
@@ -634,6 +634,43 @@ fn hatch(name: &str, t: &[&str]) -> Result<Hatch, String> {
         color = color.multiply_alpha(a.clamp(0.0, 1.0));
     }
     Ok(Hatch { character, color })
+}
+
+/// `[none|thin|heavy|double] [<color>] [<alpha>%]` in any order (Textual `process_keyline`:
+/// the style defaults to `none` and the color to green).
+fn keyline(name: &str, t: &[&str]) -> Result<Keyline, String> {
+    let help =
+        || format!("'{name}' expects <type> <color> (type one of none, thin, heavy, double)");
+    if t.is_empty() || t.len() > 3 {
+        return Err(help());
+    }
+    let mut line = KeylineType::None;
+    let mut color = Color::parse("green").unwrap_or(Color::WHITE);
+    let mut alpha = 1.0;
+    for &tok in t {
+        let kind = match tok {
+            "none" => Some(KeylineType::None),
+            "thin" => Some(KeylineType::Thin),
+            "heavy" => Some(KeylineType::Heavy),
+            "double" => Some(KeylineType::Double),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            line = kind;
+        } else if tok.ends_with('%') {
+            alpha = percent(tok)
+                .ok_or_else(|| {
+                    format!("'{name}' alpha must be a percentage (e.g. 50%); got {tok:?}")
+                })?
+                .clamp(0.0, 1.0);
+        } else {
+            color = parse_color_word(tok).map_err(|_| help())?;
+        }
+    }
+    Ok(Keyline {
+        line,
+        color: color.multiply_alpha(alpha),
+    })
 }
 
 /// The text inside matching single or double quotes.
@@ -1168,6 +1205,24 @@ mod tests {
         );
         // `initial` leaves the property unset.
         assert_eq!(s("link-background: initial").link_background, None);
+    }
+
+    #[test]
+    fn keyline() {
+        let k = |css: &str| s(css).keyline.unwrap();
+        assert_eq!(k("keyline: thin red").line, KeylineType::Thin);
+        assert_eq!(k("keyline: thin red").color, Color::parse("red").unwrap());
+        assert_eq!(k("keyline: heavy").color, Color::parse("green").unwrap());
+        assert_eq!(k("keyline: blue double").line, KeylineType::Double);
+        assert_eq!(
+            k("keyline: thin red 30%").color,
+            Color::parse("red").unwrap().multiply_alpha(0.3)
+        );
+        assert_eq!(s("keyline: none").get_keyline(), None);
+        assert!(s("keyline: thin red").get_keyline().is_some());
+        assert!(err("keyline: dotted red").contains("keyline"));
+        assert!(err("keyline: thin red 30% 1").contains("keyline"));
+        assert!(is_known_property("keyline"));
     }
 
     #[test]

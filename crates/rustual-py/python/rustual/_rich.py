@@ -17,6 +17,23 @@ def is_rich_renderable(obj: Any) -> bool:
     return hasattr(obj, "__rich_console__") or hasattr(obj, "__rich__")
 
 
+def measure_width(renderable: Any, width: int) -> int | None:
+    """The width Textual gives an auto-width widget showing ``renderable`` (``textual.render.measure``).
+
+    The renderable's ``__rich_measure__`` maximum for a container ``width`` wide (which may be
+    wider than the container, e.g. a ``Syntax`` with long lines), or ``None`` if it can't be
+    measured.
+    """
+    from rich.protocol import rich_cast
+
+    renderable = rich_cast(renderable)
+    get_console_width = getattr(renderable, "__rich_measure__", None)
+    if get_console_width is None:
+        return None
+    console = _console(max(width, 1))
+    return max(0, get_console_width(console, console.options.update_width(max(width, 1))).maximum)
+
+
 @lru_cache(maxsize=8)
 def _console(width: int) -> Any:
     from rich.console import Console

@@ -12,7 +12,7 @@ use super::arrange::{is_absolute, resolve_offset, Placement};
 use super::box_model::{floor, resolve_scalar, resolve_tracks, LayoutCx};
 use crate::dom::NodeId;
 use rustual_css::{Dimension, Scalar};
-use rustual_render::{Region, Size};
+use rustual_render::{Offset, Region, Size, Spacing};
 use std::collections::HashMap;
 
 /// Options of a grid set by its widget (Textual's `GridLayout` attributes, set by `ItemGrid`
@@ -76,6 +76,21 @@ pub(crate) fn arrange(
         }
     }
     let stretch_height = options.stretch_height && children.len() > 1;
+    // Keylines are drawn in a one cell border and in the gutters (Textual: shrink by (2, 2),
+    // offset by (1, 1), and count the gutters as margin).
+    let keyline = styles.get_keyline().is_some();
+    let (offset, gutter_spacing) = if keyline {
+        size = Size::new((size.width - 2).max(0), (size.height - 2).max(0));
+        let spacing = Spacing {
+            top: gutter_vertical,
+            right: gutter_horizontal,
+            bottom: gutter_vertical,
+            left: gutter_horizontal,
+        };
+        ((1, 1), Some(spacing))
+    } else {
+        ((0, 0), None)
+    };
 
     // Place cells.
     let mut cell_map: HashMap<(i32, i32), NodeId> = HashMap::new();
@@ -237,13 +252,23 @@ pub(crate) fn arrange(
             full.width.min(cell_size.width),
             full.height.min(cell_size.height),
         )
-        .shrink(bm.margin);
+        .shrink(bm.margin)
+        .translate(Offset::new(offset.0, offset.1));
         let st = cx.styles(id);
+        let margin = match gutter_spacing {
+            None => bm.margin,
+            Some(g) => Spacing {
+                top: bm.margin.top.max(g.top),
+                right: bm.margin.right.max(g.right),
+                bottom: bm.margin.bottom.max(g.bottom),
+                left: bm.margin.left.max(g.left),
+            },
+        };
         placements.push(Placement {
             node: id,
             region,
             offset: resolve_offset(cx, st, cell_size),
-            margin: bm.margin,
+            margin,
             z: 0,
             fixed: false,
             absolute: is_absolute(st),

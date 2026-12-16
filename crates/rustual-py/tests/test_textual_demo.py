@@ -225,3 +225,26 @@ async def test_input_suggester_shows_and_accepts_completion() -> None:
         await pilot.press("backspace", "backspace", "n")
         await pilot.pause()
         assert inp._suggestion == "China"
+
+
+async def test_keyline_draws_grid_lines() -> None:
+    from rustual.color import Color
+    from rustual.containers import Grid
+
+    class A(App):
+        CSS = "Grid { grid-size: 2; grid-gutter: 1 1; width: 11; height: 7; } Label { width: 1fr; height: 1fr; }"
+
+        def compose(self):
+            with Grid():
+                for name in "abcd":
+                    yield Label(name)
+
+    app = A()
+    async with app.run_test(size=(14, 8)) as pilot:
+        assert "┌" not in pilot.screen_text()
+        app.query_one(Grid).styles.keyline = ("heavy", Color.parse("red"))
+        await pilot.pause()
+        lines = pilot.screen_text().splitlines()
+        assert lines[0].startswith("┏━━━━┳━━━━┓")
+        assert lines[1].startswith("┃a   ┃b   ┃")
+        assert lines[3].startswith("┣━━━━╋━━━━┫")

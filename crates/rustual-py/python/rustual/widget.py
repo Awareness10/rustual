@@ -194,6 +194,10 @@ def _css_value(value: Any) -> str:
         return "initial"
     if isinstance(value, bool):
         return "true" if value else "false"
+    from .color import Color
+
+    if isinstance(value, Color):  # a NamedTuple: before the tuple case
+        return value.css
     if isinstance(value, (tuple, list)):
         return " ".join(_css_value(v) for v in value)
     return str(value)
