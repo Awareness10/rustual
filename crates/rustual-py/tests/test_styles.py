@@ -153,3 +153,8 @@ def test_styles_unknown_attribute():
 
     with pytest.raises(AttributeError):
         _ = Static("u").styles.not_a_property
+
+
+def test_styles_dir_lists_properties():
+    names = dir(Static("u").styles)
+    assert {"width", "border", "offset", "text_style", "has_rule"} <= set(names)

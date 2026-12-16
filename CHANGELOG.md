@@ -15,7 +15,8 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
   `(type, Color)` edges, layout objects (`<grid>`), rich `Style` for `text_style` and friends,
   `(h, v)` tuples for `align` / `content_align`. `styles.has_rule()` / `get_rule()`; before
   mounting, the inline styles set so far are read the same way. Unknown names raise
-  `AttributeError` (they returned `None`).
+  `AttributeError` (they returned `None`); `dir(widget.styles)` lists the properties.
+  `scripts/api_coverage.py` now measures `widget.styles` and `textual.css.scalar`.
 - Textual's demo (`python -m textual`) runs on rustual-py with only its imports changed; its home,
   projects, game, widgets and code screens render like Textual's.
 - `keyline: <none|thin|heavy|double> [<color>] [<alpha>%]` (was parsed and ignored): a grid with

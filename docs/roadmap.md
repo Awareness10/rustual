@@ -67,7 +67,7 @@ and `mother` need a web API / an LLM). Textual's demo now runs too (see below).
 
 ## Python bindings
 
-- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (61% of Textual's are
+- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (62% of Textual's are
   present); see also the per-widget notes in [`features.md`](../features.md) (e.g. TextArea `register_language`,
   DataTable per-row updates, Tree label styling, reactive-style watchers on widget properties such as
   `Checkbox.value`, TabPane `Disabled`/`Enabled` messages).
