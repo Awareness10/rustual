@@ -454,7 +454,10 @@ class Widget:
                     handlers.add(mcls.handler_name)
 
         def user_defines(name: str) -> bool:
-            return getattr(cls, name) is not getattr(Widget, name)
+            # Framework overrides marked `_rs_native` (e.g. `Static.render`, kept for Python
+            # callers) don't count: the Rust widget still draws itself.
+            attr = getattr(cls, name)
+            return attr is not getattr(Widget, name) and not getattr(attr, "_rs_native", False)
 
         return {
             "type_names": type_names,
@@ -1334,7 +1337,14 @@ class Widget:
         Timer(self, 0, lambda: callback(*args, **kwargs), repeat=False)
         return True
 
-    call_after_refresh = call_later
+    def call_after_refresh(self, callback: Callable[..., Any], *args: Any, **kwargs: Any) -> bool:
+        """Call ``callback`` after the next layout, when sizes are known (Textual's semantics;
+        ``call_later`` runs it on the next loop pass, possibly before any layout)."""
+        if not self.is_mounted:
+            return False
+        native.call_after_refresh(self._node, lambda: _invoke(lambda: callback(*args, **kwargs)))
+        return True
+
     call_next = call_later
 
     def run_worker(

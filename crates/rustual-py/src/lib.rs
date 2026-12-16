@@ -83,6 +83,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         on_app_thread,
         app_running,
         set_timer,
+        call_after_refresh,
         cancel_timer,
         exit,
         bell,

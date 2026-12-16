@@ -404,6 +404,23 @@ impl<'a> Ctx<'a> {
         )
     }
 
+    /// Call `f` once after the next layout, when sizes are known (Textual's
+    /// `call_after_refresh`).
+    pub fn call_after_refresh<W: Widget>(
+        &mut self,
+        mut f: impl FnMut(&mut W, &mut Ctx) + 'static,
+    ) -> TimerId {
+        let node = self.node;
+        self.app.add_after_refresh(
+            node,
+            Box::new(move |w, ctx| {
+                if let Some(w) = crate::widget::downcast_mut::<W>(w) {
+                    f(w, ctx)
+                }
+            }),
+        )
+    }
+
     /// Call `f` every `interval` until cancelled or the widget is removed.
     pub fn set_interval<W: Widget>(
         &mut self,

@@ -833,6 +833,17 @@ pub fn set_timer(node: Node, delay: f64, callback: Py<PyAny>, repeat: bool) -> P
     })
 }
 
+/// Call `callback` (through `widget._rs_invoke`) once, after the next layout.
+#[pyfunction]
+pub fn call_after_refresh(node: Node, callback: Py<PyAny>) -> PyResult<u64> {
+    with_ctx(|ctx| {
+        let id = ctx.for_node(n(node), |c| {
+            c.call_after_refresh::<PyWidget>(move |w, c| w.run_callback(c, &callback))
+        });
+        Ok(timer_to_int(id))
+    })
+}
+
 fn timer_to_int(id: rustual::TimerId) -> u64 {
     id.to_raw()
 }

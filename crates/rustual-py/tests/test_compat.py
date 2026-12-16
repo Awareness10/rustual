@@ -366,3 +366,71 @@ async def test_footer_shows_custom_bindings_like_textual():
         assert "Hidden" not in footer
         await pilot.press("ctrl+q")
     assert app.return_code == 0 or app.return_code is None
+
+
+async def test_call_after_refresh_runs_after_layout():
+    # ember's session starts its transcript in call_after_refresh and needs the real width.
+    from rustual.widgets import Static
+
+    seen = []
+
+    class SizeApp(App):
+        def compose(self) -> ComposeResult:
+            yield Static("hi", id="s")
+
+        def on_mount(self) -> None:
+            self.call_after_refresh(lambda: seen.append(tuple(self.query_one("#s").size)))
+
+    async with SizeApp().run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert seen == [(80, 1)]
+
+
+async def test_call_after_refresh_cancelled_by_removal():
+    from rustual.widgets import Static
+
+    seen = []
+
+    class RemoveApp(App):
+        def compose(self) -> ComposeResult:
+            yield Static("hi", id="s")
+
+    async with RemoveApp().run_test() as pilot:
+        s = pilot.app.query_one("#s")
+        s.call_after_refresh(lambda: seen.append(1))
+        await s.remove()
+        await pilot.pause()
+        assert seen == []
+        assert s.call_after_refresh(lambda: seen.append(2)) is False
+
+
+async def test_app_gets_resize_at_startup():
+    sizes = []
+
+    class ResizeApp(App):
+        def on_resize(self, event) -> None:
+            sizes.append(tuple(event.size))
+
+    async with ResizeApp().run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        assert sizes[:1] == [(80, 24)]
+        await pilot.resize_terminal(100, 30)
+        await pilot.pause()
+        assert sizes[-1] == (100, 30)
+
+
+async def test_static_render_returns_content_like_textual():
+    from rustual.content import Content
+    from rustual.widgets import Static
+
+    class StaticApp(App):
+        def compose(self) -> ComposeResult:
+            yield Static("[b]hi[/b] there", id="markup")
+            yield Static("[b]raw[/b]", markup=False, id="plain")
+
+    async with StaticApp().run_test() as pilot:
+        rendered = pilot.app.query_one("#markup").render()
+        assert isinstance(rendered, Content) and str(rendered) == "hi there"
+        assert str(pilot.app.query_one("#plain").render()) == "[b]raw[/b]"
+        # Static still draws natively: render() is only there for Python callers.
+        assert "hi there" in pilot.screen_text() and "[b]raw[/b]" in pilot.screen_text()
