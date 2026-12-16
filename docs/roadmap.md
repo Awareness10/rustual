@@ -67,8 +67,8 @@ and `mother` need a web API / an LLM). Textual's demo now runs too (see below).
 
 ## Python bindings
 
-- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (62% of Textual's are
-  present); see also the per-widget notes in [`features.md`](../features.md) (e.g. TextArea `register_language`,
+- [ ] **Widget API gaps** (M): `scripts/api_coverage.py` lists every missing public name (62% of module and 66%
+  of class names are present); see also the per-widget notes in [`features.md`](../features.md) (e.g. TextArea `register_language`,
   DataTable per-row updates, Tree label styling, reactive-style watchers on widget properties such as
   `Checkbox.value`, TabPane `Disabled`/`Enabled` messages).
 - [ ] **`render_line` / Line API** (M): Python `ScrollView` subclasses rendering strips per line.
@@ -76,8 +76,11 @@ and `mother` need a web API / an LLM). Textual's demo now runs too (see below).
   not inherited) or Textual's default, in Textual's types (`Color`, `Scalar`, `Spacing`, `Edges`, ...).
 - [ ] **`App.suspend()`** (M): run another program in the terminal (`with app.suspend():`); the run loop must
   drop its input stream meanwhile, or crossterm's reader thread takes the program's keystrokes.
-- [ ] **Compatibility leftovers** (S each), from scanning popular Textual apps: `App.active_bindings`
-  (`ActiveBinding`), custom TextArea themes (`TextAreaTheme`, `register_theme`),
+- [ ] **Compatibility leftovers** (S each), from `scripts/usage_coverage.py` (most used first):
+  `textual.strip.Strip` (see `render_line`), custom TextArea themes (`TextAreaTheme`, `register_theme`),
+  `Content.stylize`, `textual.scroll_view.ScrollView` subclasses, `App.active_bindings` (`ActiveBinding`),
+  `App.refresh_css`, `Color.from_rich_color`, `CommandPalette.Opened` / `Closed` / `OptionHighlighted`,
+  `Click.style`, `Matcher.fuzzy_search`, `Input.cursor_blink`, `from textual.app import events`,
   `textual.style.Style`, `MarkdownStream`.
 - [ ] **`App.save_screenshot` / `export_screenshot`** (S): Textual's screenshot methods are missing on the
   Python `App` (only the `screenshot` action and `pilot.export_svg()` exist).

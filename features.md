@@ -12,9 +12,14 @@ How the percentages are made:
   matter in practice.
 
 **Overall: ~90% of commonly used Textual functionality, ~70% of full parity** (estimates).
-**Python API surface: 62% of Textual's public names** (measured: 889 / 1433 class attributes,
-161 / 259 module names, 2026-12-16); the commonly used part is far higher, the misses are mostly
-internals and rarely used hooks. Test counts and coverage: see the badges in the [README](README.md#testing) (updated by CI). CI tests Linux, macOS and Windows; Python wheels for all three are on [PyPI](https://pypi.org/project/rustual-py/) and [GitHub releases](https://github.com/Awareness10/rustual/releases).
+**Python API as used by real apps: 92% works** (measured 2026-12-16 by `scripts/usage_coverage.py`:
+of the Textual names 17 popular Textual apps use, counted once per app, 92% exist in rustual-py with
+the keyword arguments the apps pass, 0.4% partly and 7.9% not; 2 of the 17 apps import nothing
+rustual-py lacks. Textual's own examples: 100%, its docs snippets: 98%).
+**Python API surface: 62% of Textual's public module names, 66% of class attributes** (measured
+by `scripts/api_coverage.py`: 161 / 259 and 661 / 1000, each name counted once; 46 of the present
+names only partly match, e.g. missing parameters); the misses are mostly internals and rarely used
+hooks. Test counts and coverage: see the badges in the [README](README.md#testing) (updated by CI). CI tests Linux, macOS and Windows; Python wheels for all three are on [PyPI](https://pypi.org/project/rustual-py/) and [GitHub releases](https://github.com/Awareness10/rustual/releases).
 
 _Last updated: 2026-12-16._
 
