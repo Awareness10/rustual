@@ -25,11 +25,18 @@ pub(crate) fn register(r: &mut Registry) {
         Middle,
         CenterMiddle,
         Grid,
-        ItemGrid,
         ScrollableContainer,
         VerticalScroll,
         HorizontalScroll
     );
+    r.kind("ItemGrid", |_, k, _| {
+        Ok(Box::new(w::ItemGrid {
+            min_column_width: kw(k, "min_column_width")?,
+            max_column_width: kw(k, "max_column_width")?,
+            stretch_height: kw(k, "stretch_height")?.unwrap_or(true),
+            regular: kw(k, "regular")?.unwrap_or(false),
+        }))
+    });
     r.kind("Screen", |_, _, _| Ok(Box::new(rustual::Screen::new())));
     r.kind("Static", |_, k, _| {
         let content: String = kw(k, "content")?.unwrap_or_default();
@@ -183,6 +190,15 @@ fn variant_name(v: w::ButtonVariant) -> &'static str {
 }
 
 fn get(py: Python<'_>, wd: &dyn Widget, attr: &str) -> Option<PyResult<Py<PyAny>>> {
+    if let Some(g) = as_ref::<w::ItemGrid>(wd) {
+        return match attr {
+            "min_column_width" => Some(to_py(py, g.min_column_width)),
+            "max_column_width" => Some(to_py(py, g.max_column_width)),
+            "stretch_height" => Some(to_py(py, g.stretch_height)),
+            "regular" => Some(to_py(py, g.regular)),
+            _ => None,
+        };
+    }
     if let Some(s) = as_ref::<w::Static>(wd) {
         return match attr {
             "content" | "renderable" => Some(to_py(py, static_text(s))),
@@ -249,6 +265,17 @@ fn set(
     attr: &str,
     v: &Bound<'_, PyAny>,
 ) -> Option<PyResult<()>> {
+    if let Some(g) = as_mut::<w::ItemGrid>(wd) {
+        let r = match attr {
+            "min_column_width" => v.extract().map(|n| g.min_column_width = n),
+            "max_column_width" => v.extract().map(|n| g.max_column_width = n),
+            "stretch_height" => v.extract().map(|b| g.stretch_height = b),
+            "regular" => v.extract().map(|b| g.regular = b),
+            _ => return None,
+        };
+        ctx.refresh();
+        return Some(r);
+    }
     if let Some(b) = as_mut::<w::Button>(wd) {
         return match attr {
             "label" => Some(v.extract::<String>().map(|s| b.set_label(s))),

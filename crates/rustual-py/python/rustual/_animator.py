@@ -78,7 +78,7 @@ DEFAULT_EASING = "in_out_cubic"
 class _Animation:
     target: Any
     attribute: str
-    start: float
+    start: Any
     end: Any
     start_time: float
     duration: float
@@ -92,6 +92,10 @@ class _Animation:
             self.setter(self.target, self.attribute, self.end)
             return True
         eased = self.easing(progress)
+        if not isinstance(self.start, (int, float)):
+            # An animatable value (Textual's `Animatable`: `Offset`, `Color`, ...).
+            self.setter(self.target, self.attribute, self.start.blend(self.end, eased))
+            return False
         value = self.start + (self.end - self.start) * eased
         if isinstance(self.end, int) and isinstance(self.start, int):
             value = round(value)
@@ -122,8 +126,24 @@ class Animator:
         setter: Callable[[Any, str, Any], None] = setattr,
         getter: Callable[[Any, str], Any] = getattr,
     ) -> None:
-        start = getter(target, attribute)
         end = value if final_value is ... else final_value
+        if getattr(target, "is_mounted", True) is False:
+            # Nothing on screen to animate yet (e.g. a watcher run from a constructor).
+            setter(target, attribute, end)
+            if on_complete is not None:
+                on_complete()
+            return
+        start = getter(target, attribute)
+        if callable(getattr(start, "blend", None)) and type(value) is type(start):
+            # Animatable values blend towards the target (Textual's `Animatable` protocol).
+            if duration is None:
+                duration = 1.0
+            ease = EASING.get(easing, EASING["linear"]) if isinstance(easing, str) else easing
+            self._animations[(id(target), attribute)] = _Animation(
+                target, attribute, start, end, time.monotonic() + delay, duration, ease, on_complete, setter
+            )
+            self._ensure_timer()
+            return
         if not isinstance(start, (int, float)) or not isinstance(value, (int, float)):
             setter(target, attribute, end)
             if on_complete is not None:

@@ -289,6 +289,7 @@ pub(crate) fn switch_mode(state: &mut AppState, mode: &str) -> bool {
     }
     let old = std::mem::take(&mut state.screens);
     let current = std::mem::replace(&mut state.screens_ext.current_mode, mode.to_string());
+    state.dom.mode = mode.to_string();
     state.screens_ext.stacks.insert(current, old);
     let mut stack = state
         .screens_ext

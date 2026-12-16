@@ -15,6 +15,16 @@ use rustual_css::{Dimension, Scalar};
 use rustual_render::{Region, Size};
 use std::collections::HashMap;
 
+/// Options of a grid set by its widget (Textual's `GridLayout` attributes, set by `ItemGrid`
+/// in `pre_layout`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct GridOptions {
+    pub min_column_width: Option<i32>,
+    pub max_column_width: Option<i32>,
+    pub stretch_height: bool,
+    pub regular: bool,
+}
+
 fn repeat_scalars(scalars: &[Scalar], count: usize) -> Vec<Scalar> {
     if scalars.is_empty() {
         return vec![Scalar::fr(1.0); count];
@@ -43,7 +53,29 @@ pub(crate) fn arrange(
     };
     let (gutter_horizontal, gutter_vertical) = styles.get_grid_gutter();
     let (size_columns, size_rows) = styles.get_grid_size();
-    let table_columns = size_columns.max(1);
+    let mut table_columns = size_columns.max(1);
+    let options = cx
+        .dom
+        .widget::<crate::widgets::ItemGrid>(parent)
+        .map(|g| g.grid_options())
+        .unwrap_or_default();
+    let mut size = size;
+    let child_count = children.len() as i32;
+    if let Some(max) = options.max_column_width.filter(|m| *m > 0) {
+        let width = (size.width / max).min(child_count).max(1) * max;
+        size = Size::new(width, size.height);
+    }
+    if let Some(min) = options.min_column_width {
+        table_columns =
+            ((size.width + gutter_horizontal) / (min + gutter_horizontal).max(1)).max(1);
+        table_columns = table_columns.min(child_count).max(1);
+        if options.regular {
+            while child_count % table_columns != 0 && table_columns > 1 {
+                table_columns -= 1;
+            }
+        }
+    }
+    let stretch_height = options.stretch_height && children.len() > 1;
 
     // Place cells.
     let mut cell_map: HashMap<(i32, i32), NodeId> = HashMap::new();
@@ -188,11 +220,15 @@ pub(crate) fn arrange(
             true,
             greedy,
         );
+        let mut box_height = bm.height;
+        if stretch_height && box_height <= cell_size.height as f64 {
+            box_height = cell_size.height as f64;
+        }
         let full = Region::new(
             x,
             y,
             floor(bm.width + bm.margin.width() as f64),
-            floor(bm.height + bm.margin.height() as f64),
+            floor(box_height + bm.margin.height() as f64),
         );
         // `crop_size(cell_size).shrink(margin)`
         let region = Region::new(

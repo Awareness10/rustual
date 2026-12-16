@@ -79,6 +79,8 @@ class App(Widget, Generic[ReturnType]):
     """The base class for Textual apps. Subclass it, then call :meth:`run`."""
 
     _rs_framework: ClassVar[bool] = True
+    # Textual's `App` is not a widget: no `Widget.offset` (apps may use the name themselves).
+    offset: Any = None
 
     CSS: ClassVar[str] = ""
     CSS_PATH: ClassVar[CSSPathType | None] = None
@@ -119,7 +121,7 @@ class App(Widget, Generic[ReturnType]):
 
     # -- configuration ------------------------------------------------------------------------
 
-    def _config(self) -> dict[str, Any]:
+    def _config(self, *, notifications: bool = True, tooltips: bool = True) -> dict[str, Any]:
         css: list[tuple[str, str]] = []
         css_path = self._css_path if self._css_path is not None else self.CSS_PATH
         if css_path:
@@ -155,6 +157,8 @@ class App(Widget, Generic[ReturnType]):
             "ansi_color": self._ansi_color,
             "horizontal_breakpoints": [(int(n), str(c)) for n, c in (self.HORIZONTAL_BREAKPOINTS or [])],
             "vertical_breakpoints": [(int(n), str(c)) for n, c in (self.VERTICAL_BREAKPOINTS or [])],
+            "notifications": notifications,
+            "tooltips": tooltips,
         }
 
     # -- running ------------------------------------------------------------------------------
@@ -204,7 +208,7 @@ class App(Widget, Generic[ReturnType]):
         from .pilot import Pilot
 
         width, height = size or (80, 24)
-        config = self._config()
+        config = self._config(notifications=notifications, tooltips=tooltips)
         _context.set_active_app(self)
         runner = _context.AsyncRunner(asyncio.get_running_loop())
         _context.set_runner(runner)

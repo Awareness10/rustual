@@ -71,7 +71,13 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
     }
     let styles = &node.styles;
     let region = layout.region;
-    let opacity = styles.get_opacity().clamp(0.0, 1.0);
+    // Like Textual's `Widget.opacity`, the opacity of the widget and all its ancestors.
+    let opacity = dom
+        .ancestors_with_self(id)
+        .into_iter()
+        .filter_map(|a| dom.get(a))
+        .map(|n| n.styles.get_opacity().clamp(0.0, 1.0))
+        .product::<f32>();
     if opacity <= 0.0 {
         return;
     }
@@ -105,7 +111,10 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
             }
         }
     } else if !bg.is_transparent() {
-        canvas.fill(region, clip, bg);
+        // Textual's `background_colors` already fades the background by the opacity, and the
+        // whole widget is faded again below (its `_apply_opacity` post-pass), so a translucent
+        // widget's own background ends up at `opacity²`.
+        canvas.fill(region, clip, bg.multiply_alpha(opacity));
     } else if !node.is_screen {
         // Like Textual, a widget is an opaque rectangle: with a transparent background it shows
         // its ancestors' background *color*, not what they drew (e.g. a parent's `render()`).
@@ -130,14 +139,15 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
     let fg = resolve_fg(styles, inner_bg);
 
     // 2. border + titles
-    paint_border(
-        canvas,
-        styles.get_border(),
-        region,
-        clip,
-        inner_bg,
-        outer_bg,
-    );
+    let mut border = styles.get_border();
+    if opacity < 1.0 {
+        // Faded here and again with the whole widget below, as in Textual
+        // (`base_background + color.multiply_alpha(opacity)`, then `_apply_opacity`).
+        for edge in &mut border {
+            edge.color = outer_bg.composite(edge.color.multiply_alpha(opacity));
+        }
+    }
+    paint_border(canvas, border, region, clip, inner_bg, outer_bg);
     paint_labels(canvas, dom, env, id, node, inner_bg, outer_bg, fg, clip);
 
     // 3. content (+ hatch over its blank cells)
