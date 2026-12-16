@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from .._rich import is_rich_renderable
-from ..content import to_markup
+from ..content import Content, to_markup
 from ..widget import _NATIVE_CLASSES, Widget
 
 
@@ -51,6 +51,17 @@ class Static(Widget):
     @property
     def content(self) -> Any:
         return self.__dict__.get("_content", "")
+
+    def render(self) -> Any:
+        """The content as Textual's ``Static.render`` gives it: markup strings parsed into
+        ``Content`` (so ``str()`` is the plain text), anything else as is."""
+        content = self.content
+        if isinstance(content, str):
+            markup = self.__dict__.get("_markup", True)
+            return Content.from_markup(content) if markup else Content(content)
+        return content
+
+    render._rs_native = True  # type: ignore[attr-defined]
 
     @property
     def renderable(self) -> Any:

@@ -112,6 +112,8 @@ pub(crate) struct Timer {
     pub interval: Option<Duration>,
     /// `None` while the callback is running.
     pub callback: Option<TimerCallback>,
+    /// Waits for the next layout (`call_after_refresh`); not due until [`AppState::layout`] runs.
+    pub after_refresh: bool,
 }
 
 /// Severity of a notification (`Ctx::notify`).
@@ -784,7 +786,8 @@ impl AppState {
         self.process_queue();
         self.auto_focus(screen);
         crate::screens::startup(self);
-        self.dirty = true;
+        // Like Textual's driver at start: the app and its screens get the terminal size.
+        self.resize(self.size);
     }
 
     fn shutdown(&mut self) {
@@ -1309,7 +1312,18 @@ impl AppState {
                 None
             },
             callback: Some(cb),
+            after_refresh: false,
         });
+        id
+    }
+
+    /// Call `cb` once, after the next layout (Textual's `call_after_refresh`).
+    pub(crate) fn add_after_refresh(&mut self, node: NodeId, cb: TimerCallback) -> TimerId {
+        let id = self.add_timer(node, Duration::ZERO, false, cb);
+        if let Some(t) = self.timers.last_mut() {
+            t.after_refresh = true;
+        }
+        self.dirty = true;
         id
     }
 
@@ -1326,7 +1340,7 @@ impl AppState {
         let t = self
             .timers
             .iter()
-            .filter(|t| t.callback.is_some())
+            .filter(|t| t.callback.is_some() && !t.after_refresh)
             .map(|t| t.deadline)
             .min();
         let n = self.notifications.iter().map(|n| n.expires).min();
@@ -1345,7 +1359,7 @@ impl AppState {
         let due: Vec<TimerId> = self
             .timers
             .iter()
-            .filter(|t| t.callback.is_some() && t.deadline <= now)
+            .filter(|t| t.callback.is_some() && !t.after_refresh && t.deadline <= now)
             .map(|t| t.id)
             .collect();
         for tid in due {
@@ -2059,6 +2073,12 @@ impl AppState {
                     self.arrangements.insert(s, arr);
                 }
             }
+        }
+        // Sizes are known now: `call_after_refresh` callbacks become due.
+        let now = Instant::now();
+        for t in self.timers.iter_mut().filter(|t| t.after_refresh) {
+            t.after_refresh = false;
+            t.deadline = now;
         }
     }
 

@@ -7,6 +7,17 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
 
 ## Unreleased
 
+### Added
+- `Ctx::call_after_refresh`: call a closure once after the next layout, when sizes are known.
+
+### Fixed
+- Python: `call_after_refresh` ran on the next loop pass, often before the first layout (every
+  size still 0×0); it now runs after the next layout, as in Textual.
+- The app and its screens get a `Resize` with the terminal size at startup, as in Textual
+  (before, `App.on_resize` only ran when the terminal was resized).
+- Python: `Static.render()` returned `""`; it now returns the content as Textual does (markup
+  parsed into `Content`). Static still draws natively.
+
 ## 0.8.0 - 2026-12-16
 
 ### Added

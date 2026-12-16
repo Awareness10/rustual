@@ -40,6 +40,10 @@ use rustual_render::{Canvas, Size};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
+/// How many rounds of `call_after_refresh` callbacks one `pause`/`pump` runs (each round can
+/// queue the next, as a callback that re-registers itself would).
+const AFTER_REFRESH_ROUNDS: usize = 16;
+
 pub struct Pilot {
     state: Box<AppState>,
     rx: mpsc::UnboundedReceiver<Signal>,
@@ -58,19 +62,29 @@ impl Pilot {
 
     /// Process everything pending (queue, worker signals, due timers), then lay out.
     pub async fn pause(&mut self) {
-        for _ in 0..1000 {
-            tokio::task::yield_now().await;
-            let mut did = self.state.process_queue();
-            while let Ok(sig) = self.rx.try_recv() {
-                self.state.handle_signal(sig);
-                did = true;
+        // Layout releases `call_after_refresh` callbacks; run them (and what they cause) too.
+        for _ in 0..AFTER_REFRESH_ROUNDS {
+            for _ in 0..1000 {
+                tokio::task::yield_now().await;
+                if !self.step() {
+                    break;
+                }
             }
-            did |= self.state.fire_due_timers();
-            if !did {
+            self.state.layout();
+            if !self.state.fire_due_timers() {
                 break;
             }
         }
-        self.state.layout();
+    }
+
+    /// One pass over the queue, posted signals and due timers. Returns whether anything ran.
+    fn step(&mut self) -> bool {
+        let mut did = self.state.process_queue();
+        while let Ok(sig) = self.rx.try_recv() {
+            self.state.handle_signal(sig);
+            did = true;
+        }
+        did | self.state.fire_due_timers()
     }
 
     /// Wait (in real or tokio-paused time) and then process what became due.
@@ -337,19 +351,20 @@ impl Pilot {
     /// due timers, then layout. Returns whether anything was processed.
     pub fn pump(&mut self) -> bool {
         let mut any = false;
-        for _ in 0..1000 {
-            let mut did = self.state.process_queue();
-            while let Ok(sig) = self.rx.try_recv() {
-                self.state.handle_signal(sig);
-                did = true;
+        for _ in 0..AFTER_REFRESH_ROUNDS {
+            for _ in 0..1000 {
+                let did = self.step();
+                any |= did;
+                if !did {
+                    break;
+                }
             }
-            did |= self.state.fire_due_timers();
-            any |= did;
-            if !did {
+            self.state.layout();
+            if !self.state.fire_due_timers() {
                 break;
             }
+            any = true;
         }
-        self.state.layout();
         any
     }
 
