@@ -5,6 +5,7 @@ from typing import Any, ClassVar, Literal
 
 from .._bridge import _native
 from ..message import Message
+from ..suggester import SuggestionReady
 from ..validation import ValidationResult, Validator
 from ..widget import _NATIVE_CLASSES, Widget
 
@@ -90,6 +91,8 @@ class Input(Widget):
         self._valid = True
         self.restrict = restrict
         self.type = type
+        self.suggester = suggester
+        """The suggester used to provide completions as the user types."""
         if not self.validators:
             from ..validation import Integer, Number
 
@@ -248,6 +251,18 @@ class Input(Widget):
 
     def _on_input_changed(self, event: Input.Changed) -> None:
         self._validate_message(event, "changed")
+        # Textual's `_watch_value`: ask the suggester (async) for a completion.
+        if event.input is self and self.suggester is not None and event.value:
+            self.run_worker(self.suggester._get_suggestion(self, event.value))
+
+    async def _on_suggestion_ready(self, event: SuggestionReady) -> None:
+        """Show the suggestion if it is still for the current value."""
+        self._native_call("set_suggestion", event.value, event.suggestion)
+
+    @property
+    def _suggestion(self) -> str:
+        """The completion suggestion for the current value ("" for none)."""
+        return self._native_get("suggestion", "")
 
     def _on_input_submitted(self, event: Input.Submitted) -> None:
         self._validate_message(event, "submitted")

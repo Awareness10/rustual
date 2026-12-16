@@ -206,3 +206,19 @@ async fn large_log_renders_fast() {
     assert!(text.contains("log line 9999"), "{text}");
     assert!(t.elapsed().as_millis() < 100);
 }
+
+#[tokio::test]
+async fn log_highlight_colors_reprs_like_rich() {
+    let mut p = pilot().await;
+    p.with::<Log, _>("#log", |log, ctx| {
+        log.set_highlight(true);
+        log.write_line("x = 'quoted' 42", ctx);
+    })
+    .await;
+    let fg = |p: &mut Pilot, x: i32| p.canvas().get(x, 0).unwrap().fg;
+    // `x` plain, the string (column 4) and the number (column 13) colored differently.
+    let (plain, string, number) = (fg(&mut p, 0), fg(&mut p, 4), fg(&mut p, 13));
+    assert_ne!(string, plain);
+    assert_ne!(number, plain);
+    assert_ne!(number, string);
+}

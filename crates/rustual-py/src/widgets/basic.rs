@@ -226,6 +226,7 @@ fn get(py: Python<'_>, wd: &dyn Widget, attr: &str) -> Option<PyResult<Py<PyAny>
             "cursor_position" => Some(to_py(py, i.cursor_position())),
             "selected_text" => Some(to_py(py, i.selected_text())),
             "is_valid" => Some(to_py(py, i.is_valid())),
+            "suggestion" => Some(to_py(py, i.suggestion())),
             "selection" => {
                 let s = i.selection();
                 Some(to_py(py, (s.start, s.end)))
@@ -407,6 +408,12 @@ fn call(
                 i.action_submit(ctx);
                 none(py)
             }),
+            "set_suggestion" => Some((|| {
+                i.set_suggestion(&arg::<String>(args, 0)?, arg::<String>(args, 1)?);
+                ctx.refresh();
+                none(py)
+            })()),
+            "accept_suggestion" => Some(to_py(py, i.accept_suggestion(ctx))),
             _ => None,
         };
     }

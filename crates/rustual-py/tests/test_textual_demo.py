@@ -7,7 +7,7 @@ from rustual.containers import Horizontal, ItemGrid, Vertical, VerticalScroll
 from rustual.geometry import Offset, Region, Size
 from rustual.reactive import reactive
 from rustual.screen import Screen
-from rustual.widgets import Button, Label, Sparkline, Static
+from rustual.widgets import Button, Input, Label, Sparkline, Static
 
 
 def test_geometry_is_textuals():
@@ -201,3 +201,27 @@ def test_suggester_module():
 
     suggester = SuggestFromList(["England", "Portugal"], case_sensitive=False)
     assert asyncio.run(suggester.get_suggestion("por")) == "Portugal"
+
+
+async def test_input_suggester_shows_and_accepts_completion() -> None:
+    from rustual.suggester import SuggestFromList
+
+    class A(App):
+        def compose(self):
+            yield Input(suggester=SuggestFromList(["Chad", "Chile", "China"]))
+
+    app = A()
+    async with app.run_test(size=(40, 5)) as pilot:
+        inp = app.query_one(Input)
+        inp.focus()
+        await pilot.press("C", "h", "i")
+        await pilot.pause()
+        assert inp._suggestion == "Chile"
+        assert "Chile" in pilot.screen_text()
+        await pilot.press("right")
+        await pilot.pause()
+        assert inp.value == "Chile"
+        assert inp.cursor_position == 5
+        await pilot.press("backspace", "backspace", "n")
+        await pilot.pause()
+        assert inp._suggestion == "China"

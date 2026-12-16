@@ -122,7 +122,8 @@ impl Log {
         self
     }
 
-    /// Accepted for API parity with Textual; syntax highlighting is not implemented.
+    /// Highlight lines with a port of Rich's `ReprHighlighter` (strings, numbers, brackets,
+    /// ...), like Textual's `Log(highlight=True)`.
     pub fn highlight(mut self, highlight: bool) -> Self {
         self.highlight = highlight;
         self
@@ -293,7 +294,16 @@ impl Widget for Log {
                 break;
             }
             let line = process_line(&self.lines[idx]);
-            let strip = Strip::from_str(&line, Style::default());
+            let strip = if self.highlight {
+                // Rich's `ReprHighlighter`, as Textual's `Log(highlight=True)`.
+                let dark = ctx.env.dark;
+                let text = super::pretty::highlight_text(&crate::Text::plain(line), &|t| {
+                    super::pretty::repr_style(t, dark)
+                });
+                text.lines().into_iter().next().unwrap_or_default()
+            } else {
+                Strip::from_str(&line, Style::default())
+            };
             out.push(strip.crop(off.x, off.x + width));
         }
         Content::Lines(out)
