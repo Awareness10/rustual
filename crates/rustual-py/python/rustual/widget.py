@@ -242,6 +242,12 @@ class Styles:
         widget._inline[prop] = value
         widget._apply_inline(_inline_declaration(prop, value))
 
+    def __dir__(self) -> list[str]:
+        # The properties served by `__getattr__` too (for `dir()` and completion).
+        from .css import _style_read
+
+        return sorted(set(super().__dir__()) | _style_read.PROPERTIES)
+
     def __getattr__(self, name: str) -> Any:
         from .css import _style_read
 

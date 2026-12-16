@@ -2,8 +2,9 @@
 
     cd crates/rustual-py && uv run --with textual==8.2.8 python ../../scripts/api_coverage.py
 
-Counts public names only: names defined in each Textual module (not re-imported ones), and the
-public attributes of each widget class beyond the ``Widget`` base. Handler hooks (``on_*``,
+Counts public names only: names defined in each Textual module (not re-imported ones), the
+public attributes of ``App``, ``Screen``, ``Widget`` and ``widget.styles``, and those of each
+widget class beyond the ``Widget`` base. Handler hooks (``on_*``,
 ``watch_*``, ``validate_*``, ``compute_*``) and ``action_*`` methods are left out, since rustual
 runs those natively. A name existing doesn't prove it behaves the same: this measures API
 surface, the behaviour percentages in features.md stay estimates.
@@ -34,6 +35,7 @@ MODULES = [
     "markup",
     "pilot",
     "css.query",
+    "css.scalar",
     "dom",
     "timer",
     "signal",
@@ -124,6 +126,8 @@ def main() -> int:
         row("`Widget` (base)", public(RWidget), api(base)),
         row("`App`", public(RApp), api(public(TApp))),
         row("`Screen`", public(RScreen), api(public(TScreen))),
+        # An instance: rustual's `Styles` serves properties from `__getattr__` (listed by `__dir__`).
+        row("`Styles` (`widget.styles`)", public(RWidget().styles), api(public(TWidget().styles))),
     ]
     for name in textual.widgets.__all__:
         cls = getattr(textual.widgets, name)
