@@ -7,6 +7,46 @@ project uses [Semantic Versioning](https://semver.org/). Releases are made with
 
 ## Unreleased
 
+### Added
+- Textual's demo (`python -m textual`) runs on rustual-py with only its imports changed; its home,
+  projects, game, widgets and code screens render like Textual's.
+- `keyline: <none|thin|heavy|double> [<color>] [<alpha>%]` (was parsed and ignored): a grid with
+  keylines is inset by one cell and draws box-drawing lines around and between its children,
+  joined where they meet, as in Textual.
+- `Input` completion suggestions: `Input::suggester(..)` with the `Suggester` trait (also
+  implemented for closures) and `SuggestFromList`; the rest of the suggestion is shown faded
+  (`input--suggestion`) while focused, and `right` at the end accepts it. Python:
+  `Input(suggester=...)` with Textual's `Suggester` / `SuggestFromList` (`rustual.suggester`,
+  async `get_suggestion`, cache, `SuggestionReady`).
+- `Log(highlight=True)` highlights lines with Rich's `ReprHighlighter` (it was accepted and
+  ignored).
+- `ItemGrid` options from Textual: `min_column_width`, `max_column_width`, `stretch_height`,
+  `regular` (Rust builders and fields, Python keyword arguments and properties).
+- `Ctx::anchor` / `release_anchor` / `is_anchored` / `is_scrolling` and Python's
+  `Widget.anchor()` / `release_anchor()` / `is_anchored`: an anchored container stays scrolled to
+  the bottom as content grows, until the user scrolls up (and again once back at the bottom).
+- `App::notifications(bool)` / `App::tooltips(bool)`; Python's `run_test(notifications=False,
+  tooltips=False)` defaults now match Textual (no toasts or tooltips in tests unless asked for).
+- Python: `rustual.geometry` is Textual's (`Offset`, `Size`, `Region`, `Spacing` with all their
+  operators); `rustual.suggester`; `rustual._loop`; `Widget.with_tooltip`, `offset`,
+  `set_scroll`, `is_maximized`, `is_in_maximized_view`; `Screen.maximized`, `maximize(widget,
+  container=...)`, `minimize()`, `can_view_entire`, `can_view_partial`; `App.current_mode` in
+  `check_action`; `data_bind` to native widget properties (e.g. `Sparkline.data`);
+  `Color.css`.
+
+### Changed
+- `DEFAULT_CSS` of a subclass beats its base classes' whatever the order the classes are first
+  used, as in Textual (each class gets a tie breaker from its depth in the MRO).
+- `opacity` is cumulative over ancestors and fades backgrounds and borders the way Textual does.
+- Python: a Rich renderable in an auto-width widget is as wide as its `__rich_measure__` says
+  (like Textual's `measure`), so e.g. a `Static(Syntax(...))` with long lines scrolls
+  horizontally instead of being clipped to the container.
+- Python: `self.parent` works inside `compose()` of a screen or widget.
+
+### Fixed
+- Python: a `Color` assigned to an inline style (e.g. `styles.keyline = ("thin", color)`) is
+  written as CSS (it was turned into `r g b a`).
+
 ## 0.7.0 - 2026-10-19
 
 ### Added

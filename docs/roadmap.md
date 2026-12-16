@@ -4,17 +4,22 @@ Where rustual is heading: full parity with Python Textual 8.2.8, and production 
 Per-feature status lives in [`features.md`](../features.md); releases follow
 [`RELEASING.md`](../RELEASING.md). Items are sized **S** (hours), **M** (a day) or **L** (several days).
 
-Latest release: **v0.6.0** on [PyPI](https://pypi.org/project/rustual-py/),
+Latest release: **v0.7.0** on [PyPI](https://pypi.org/project/rustual-py/),
 [crates.io](https://crates.io/crates/rustual) and [GitHub](https://github.com/Awareness10/rustual/releases).
 
 ## Next up
 
 Textual's own example apps run unchanged with only the imports swapped: 11 of the 15 are in the
 side-by-side `rustual-examples`, and `color_command` and `breakpoints` now pass in tests too (`dictionary`
-and `mother` need a web API / an LLM). Next, Textual's demo:
+and `mother` need a web API / an LLM). Textual's demo now runs too (see below).
 
 - [ ] **Example parity** (S): add `color_command`, `breakpoints` and `dictionary` to `rustual-examples`.
-- [ ] **Textual's demo** (L): run `python -m textual`'s `DemoApp` with the imports swapped; fix what it exposes.
+- [x] **Textual's demo** (L): `python -m textual`'s `DemoApp` runs with the imports swapped; the home,
+  projects, game, widgets and code screens match Textual's as text (and closely in SVG screenshots).
+  Left over: a few colors are off by a couple of units (disabled `Button` text), and `self.parent` inside an
+  `App`'s own `compose()` is the app, not the default screen.
+- [ ] **Demo interactions** (M): drive the demo further (maximize with `ctrl+a`, tab switching, game moves,
+  theme switches, the command palette) and compare with Textual.
 - [ ] **Real-terminal QA pass** (M): mouse, resize, true color, wide characters and performance in kitty,
   WezTerm, Alacritty, GNOME Terminal, tmux and Windows Terminal (so far: headless, a pyte emulator, SVG
   screenshots, and the side-by-side examples).
@@ -42,7 +47,7 @@ and `mother` need a web API / an LLM). Next, Textual's demo:
 - [ ] **Inline mode** (L): `App.run(inline=True)` rendering below the prompt without the alternate screen.
 - [ ] **Devtools** (L): `textual console`-style log sink, `log()` API, DOM inspector.
 - [ ] **CSS hot reload** (S): watch `css_path` files and re-apply on change (Textual `--dev`).
-- [ ] **Unsupported CSS properties** (M): `keyline`, `constrain`, `overlay: screen` (would simplify
+- [ ] **Unsupported CSS properties** (M): `constrain`, `overlay: screen` (would simplify
   Select and the command palette), `expand`, `line-pad`, `pointer` (mouse cursor shapes via OSC 22).
 - [ ] **Snapshot testing** (M): SVG snapshot compare helper (`pilot.assert_snapshot("name")` storing
   baselines), like pytest-textual-snapshot.
@@ -73,7 +78,6 @@ and `mother` need a web API / an LLM). Next, Textual's demo:
 - [ ] **Markdown** (M): streaming / incremental `append` (`MarkdownStream`), horizontal scrolling in code
   fences, custom block classes (`parser_factory`).
 - [ ] **DataTable** (S): re-measure row heights on column changes; wrap long cells in auto-height rows.
-- [ ] **Input** (S): `Suggester` (inline completion).
 - [ ] **Button** (S): the focus style (`b reverse`) should cover the padded label like Textual (an empty
   label shows one reversed cell; visible in `calculator` and `five_by_five`).
 - [ ] **Select** (S): render the dropdown as an overlay instead of a modal screen (after `overlay: screen`).
@@ -99,7 +103,7 @@ and `mother` need a web API / an LLM). Next, Textual's demo:
 - [ ] **`App.suspend()`** (M): run another program in the terminal (`with app.suspend():`); the run loop must
   drop its input stream meanwhile, or crossterm's reader thread takes the program's keystrokes.
 - [ ] **Compatibility leftovers** (S each), from scanning popular Textual apps: `App.active_bindings`
-  (`ActiveBinding`), custom TextArea themes (`TextAreaTheme`, `register_theme`), Input `Suggester`,
+  (`ActiveBinding`), custom TextArea themes (`TextAreaTheme`, `register_theme`),
   `textual.style.Style`, `MarkdownStream`.
 - [ ] **`App.save_screenshot` / `export_screenshot`** (S): Textual's screenshot methods are missing on the
   Python `App` (only the `screenshot` action and `pilot.export_svg()` exist).
