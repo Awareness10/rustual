@@ -55,16 +55,16 @@ _Last updated: 2026-12-16._
 |---|---|---|---|
 | Tokenizer/parser, nesting `&`, `!important`, comments | ✅ | 95 | real Textual DEFAULT_CSS from 102 widgets parses cleanly |
 | Selectors: type/class/id/universal, `>` and descendant, lists | ✅ | 95 | type selectors match "subclass" type names |
-| Pseudo-classes | ✅ | 90 | focus, focus-within, hover, disabled, enabled, dark, light, ansi, nocolor, first/last-child, even/odd, empty, can-focus; no `:inline` |
+| Pseudo-classes | ✅ | 90 | focus, focus-within (per screen, as Textual; overlays count as part of their owner), hover, disabled, enabled, dark, light, ansi, nocolor, first/last-child, even/odd, empty, can-focus; no `:inline` |
 | Variables (`$var`, theme vars) | ✅ | 100 | |
 | Themes & design system | ✅ | 95 | 22 built-in themes, including `ansi-dark` / `ansi-light`; `TEXTUAL_THEME` picks the default (unknown names fall back to `textual-dark`); variables match Python's output within ±2 per channel (ANSI themes exactly) |
 | Cascade (specificity, origin, important) | ✅ | 95 | a subclass's `DEFAULT_CSS` beats its bases' (Textual's MRO-depth tie breaker) |
 | Box model: width/height/min/max, margin, padding, box-sizing | ✅ | 95 | |
 | Units: cells, %, fr, w, h, vw, vh, auto | ✅ | 95 | |
 | Colors: names, hex, rgb/hsl, alpha `%`, `auto` contrast | ✅ | 95 | `ansi_*` / `ansi_default` are the terminal's own colors (see ANSI themes): opaque, alpha ignored, they win when composited |
-| Borders (19 kinds), titles/subtitles, outline | ✅ | 95 | titles default to the left and subtitles to the right; `auto` label colors (e.g. `$text-muted`) contrast with the label's background |
+| Borders (19 kinds), titles/subtitles, outline | ✅ | 95 | titles default to the left and subtitles to the right, in the border color; `auto` label colors (e.g. `$text-muted`) contrast with the label's background |
 | Text: color, text-style, text-align, text-wrap, text-overflow, text-opacity | ✅ | 90 | `dim` is drawn as a color blended 66% towards the background unless ANSI colors are native (as Textual) |
-| background, background-tint, tint, opacity | ✅ | 90 | `opacity` is cumulative over ancestors and fades backgrounds and borders as Textual does |
+| background, background-tint, tint, opacity | ✅ | 95 | `opacity` is cumulative over ancestors and fades backgrounds and borders as Textual does; backgrounds follow Textual's `background_colors` (tint inherited by children, translucent backgrounds over the ancestor chain, maximized widgets on their ancestors' background) |
 | content-align, align | ✅ | 95 | |
 | dock, layers, layer, offset, position: absolute | ✅ | 85 | |
 | overflow, scrollbar-size, scrollbar colors, scrollbar-gutter | ✅ | 95 | hover/active colors, ⅛-cell thumb ends (`ScrollBarRender`), theme scrollbar variables |
@@ -72,7 +72,8 @@ _Last updated: 2026-12-16._
 | CSS `transition` | ✅ | 90 | `transition: <prop> <duration> [<easing>] [<delay>], ...` → `Styles::transitions`; runtime overlay in `transition.rs` (deterministic under Pilot `wait`, skipped below `AnimationLevel::Full`); opacity, text-opacity, offset, width/height, min/max-*, margin, padding, color, background, tint, background-tint, border(-edge) colors, scrollbar-*, link-* colors; `_`/`-` both accepted in names; mismatched units resolve to cells (`auto` → cells from the layout; to `auto`/`fr` jumps); inline-styled properties are not transitioned |
 | `hatch` | ✅ | 100 | `hatch: <left\|right\|cross\|horizontal\|vertical\|"c"> <color> [<alpha>%]` or `none`: blank cells of the padding box (including spaces between words) drawn as the hatch character in `background + color`; children cover it; maximized views are hatched (`Screen.-maximized-view`); Python `styles.hatch = ("right", "red")` |
 | `keyline` | ✅ | 95 | `keyline: <none\|thin\|heavy\|double> [<color>] [<alpha>%]`: the grid is inset by one cell and box-drawing lines are drawn around and between its children, joined where they meet, in `base background + color` (Textual's `Canvas`); Python `styles.keyline = ("thin", color)` |
-| pointer, constrain, overlay, expand, line-pad | ❌ | 0 | parsed and ignored |
+| `line-pad` | ✅ | 95 | text wraps `2n` narrower, lines padded with `n` cells in the line style (Button uses it) |
+| pointer, constrain, overlay, expand | ❌ | 0 | parsed and ignored |
 | CSS hot reload / `CSS_PATH` file watching | 🟡 | 30 | `App::css_path` loads once |
 
 ## Layout & rendering
@@ -101,7 +102,7 @@ _Last updated: 2026-12-16._
 | Checkbox / ToggleButton | ✅ | 95 | |
 | RadioButton / RadioSet | ✅ | 95 | |
 | Switch | ✅ | 95 | slides over 0.3s |
-| Select | ✅ | 85 | dropdown via a transparent modal screen; type-to-search |
+| Select | ✅ | 88 | dropdown via a transparent overlay screen owned by the Select (focus-within like Textual), padded options; type-to-search |
 | SelectionList | ✅ | 90 | generic values, toggle/select/deselect (all), typed messages; no separators |
 | OptionList | ✅ | 90 | |
 | ListView / ListItem | ✅ | 90 | |

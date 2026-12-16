@@ -429,6 +429,7 @@ class Widget:
             "has_check_consume_key": user_defines("check_consume_key"),
             "bindings": [b._native() for b in collect_bindings(cls)],
             "help": cls.HELP,
+            "allow_maximize": None if cls.ALLOW_MAXIMIZE is None else bool(cls.ALLOW_MAXIMIZE),
             # Screens only (Textual `Screen.AUTO_FOCUS`); the app's is passed with its config.
             "auto_focus": getattr(cls, "AUTO_FOCUS", None) if _is_screen_class(cls) else None,
         }
@@ -683,7 +684,13 @@ class Widget:
     @property
     def screen(self) -> Screen:
         if not self.is_mounted:
-            raise NoMatches(f"{self!r} is not mounted")
+            # Mid-mount (e.g. in `compose()`): the screen of the parent being mounted.
+            node = self.parent
+            while node is not None and not _is_screen_class(type(node)):
+                node = node.parent
+            if node is None:
+                raise NoMatches(f"{self!r} is not mounted")
+            return node
         node = native.screen_of(self._node)
         if node is None:
             return self.app.screen
@@ -1130,14 +1137,27 @@ class Widget:
 
     @property
     def has_focus(self) -> bool:
-        return self.is_mounted and native.focused() == self._node
+        # Focus is per screen: a widget on a screen under another keeps it (as in Textual).
+        return self.is_mounted and native.focus_for(self._node) == self._node
 
     @property
     def has_focus_within(self) -> bool:
-        if not self.is_mounted:
-            return False
-        focused = native.focused()
-        return focused is not None and focused in native.query(self._node, "*")
+        return self.is_mounted and native.has_pseudo_class(self._node, "focus-within")
+
+    @property
+    def allow_maximize(self) -> bool:
+        """Whether the widget may be maximized (``ALLOW_MAXIMIZE``, else ``can_focus``)."""
+        if self.is_mounted:
+            return bool(native.allow_maximize(self._node))
+        return bool(self.can_focus) if self.ALLOW_MAXIMIZE is None else bool(self.ALLOW_MAXIMIZE)
+
+    def has_pseudo_class(self, class_name: str) -> bool:
+        """Whether the widget has the pseudo class (``focus``, ``hover``, ``disabled``, ...)."""
+        return self.is_mounted and bool(native.has_pseudo_class(self._node, class_name))
+
+    def has_pseudo_classes(self, class_names: set[str]) -> bool:
+        """Whether the widget has all the given pseudo classes."""
+        return all(self.has_pseudo_class(name) for name in class_names)
 
     @property
     def is_mouse_over(self) -> bool:

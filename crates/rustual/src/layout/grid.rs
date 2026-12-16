@@ -170,7 +170,7 @@ pub(crate) fn arrange(
                 ));
             }
         }
-        *scalar = Scalar::cells(width as f32);
+        *scalar = Scalar::cells(width as f64);
     }
 
     let columns = resolve_tracks(
@@ -200,7 +200,7 @@ pub(crate) fn arrange(
                 height = height.max(height_limits(w, h));
             }
         }
-        *scalar = Scalar::cells(height as f32);
+        *scalar = Scalar::cells(height as f64);
     }
 
     let rows = resolve_tracks(

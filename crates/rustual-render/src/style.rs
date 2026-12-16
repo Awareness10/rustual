@@ -217,7 +217,7 @@ impl Style {
                     }
                 }
                 _ if is_percent(&lower) => {
-                    let pct: f32 = lower[..lower.len() - 1]
+                    let pct: f64 = lower[..lower.len() - 1]
                         .parse()
                         .map_err(|_| err(format!("bad percentage {word:?}")))?;
                     let factor = (pct / 100.0).clamp(0.0, 1.0);

@@ -480,6 +480,15 @@ impl<'a> RenderCtx<'a> {
         style_from_styles(&styles, self.background())
     }
 
+    /// The padding a component class sets (e.g. Textual's `.option-list--option { padding: 0 1 }`).
+    pub fn component_padding(&self, class: &str) -> rustual_render::Spacing {
+        let virt = EitherNode::Component(ComponentNode {
+            parent: self.dom.node_ref(self.node),
+            class,
+        });
+        self.env.stylesheet.compute(virt).get_padding()
+    }
+
     /// Like [`RenderCtx::component_style`] but only with what the component's own rules set
     /// (Textual's `partial_rich_style`).
     pub fn component_style_partial(&self, class: &str) -> Style {
@@ -488,6 +497,24 @@ impl<'a> RenderCtx<'a> {
             class,
         });
         let styles = self.env.stylesheet.compute(virt);
+        style_from_styles(&styles, self.background())
+    }
+
+    /// The style of a markup class (`.code_inline` in Markdown, `[.name]` in Content): Textual's
+    /// `get_visual_style(name, partial=True)`. Only the component's own rules count, and its
+    /// background goes through Textual's partial blend (`transparent.blend(bg, 1 - alpha)`), so
+    /// a translucent background is darker and fainter than when composited, and an opaque one
+    /// is dropped.
+    pub fn markup_class_style(&self, class: &str) -> Style {
+        let virt = EitherNode::Component(ComponentNode {
+            parent: self.dom.node_ref(self.node),
+            class,
+        });
+        let mut styles = self.env.stylesheet.compute(virt);
+        if styles.background.is_some() {
+            let bg = tinted_background(&styles);
+            styles.background = Some(textual_partial_background(bg));
+        }
         style_from_styles(&styles, self.background())
     }
 
@@ -535,7 +562,7 @@ pub fn parse_color_value(v: &str) -> Option<Color> {
         return Some(c);
     }
     let (color, alpha) = v.rsplit_once(char::is_whitespace)?;
-    let alpha: f32 = alpha.strip_suffix('%')?.parse().ok()?;
+    let alpha: f64 = alpha.strip_suffix('%')?.parse().ok()?;
     Color::parse(color.trim())
         .ok()
         .map(|c| c.multiply_alpha(alpha / 100.0))
@@ -545,28 +572,63 @@ pub fn parse_color_value(v: &str) -> Option<Color> {
 pub fn effective_background(dom: &Dom, node: NodeId) -> Color {
     let mut chain = dom.ancestors_with_self(node);
     chain.reverse();
+    // Textual's `background_colors`: each background tinted by its `background-tint` and faded
+    // by the cumulative opacity, composited from the root down.
     let mut bg = Color::BLACK;
+    let mut opacity = 1.0;
     for id in chain {
         if let Some(n) = dom.get(id) {
-            bg = bg.composite(n.styles.get_background());
+            opacity *= n.styles.get_opacity();
+            bg = bg.composite(tinted_background(&n.styles).multiply_alpha(opacity));
         }
     }
     bg
 }
 
+/// Textual's `Color(0, 0, 0, 0).blend(bg, 1 - bg.a)` (from `get_visual_style(partial=True)`).
+fn textual_partial_background(bg: Color) -> Color {
+    let factor = 1.0 - bg.a;
+    if factor <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    if factor >= 1.0 || bg.ansi.is_some() {
+        return bg;
+    }
+    let f = |v: u8| (v as f64 * factor) as u8;
+    Color::rgba(f(bg.r), f(bg.g), f(bg.b), bg.a * factor)
+}
+
+/// The widget's own background with its `background-tint` applied (keeping its alpha, so a
+/// transparent background stays transparent), as in Textual.
+pub fn tinted_background(styles: &Styles) -> Color {
+    let bg = styles.get_background();
+    match styles.background_tint {
+        Some(tint) if !tint.is_transparent() => bg.tint(tint),
+        _ => bg,
+    }
+}
+
 /// Convert computed styles to a span style over the given (opaque) background.
 pub fn style_from_styles(styles: &Styles, background: Color) -> Style {
+    let bg = styles
+        .background
+        .map(|_| background.composite(tinted_background(styles)));
+    let mut style = text_style_over(styles, bg.unwrap_or(background));
+    style.bg = bg;
+    style
+}
+
+/// The text style (colors resolved, `auto` included) over `painted`, the widget's background
+/// as already painted; no background of its own.
+pub fn text_style_over(styles: &Styles, painted: Color) -> Style {
     let mut style = styles.text_style.clone().unwrap_or_default();
-    style.fg = None;
     style.bg = None;
-    let bg = styles.background.map(|b| background.composite(b));
-    let under = bg.unwrap_or(background);
+    let under = painted;
     style.fg = match styles.color {
         Some(ColorValue::Color(c)) => Some(under.composite(c)),
         Some(ColorValue::Auto(alpha)) => Some(under.composite(under.get_contrast_text(alpha))),
         None => None,
     };
-    style.bg = bg;
     style
 }
 

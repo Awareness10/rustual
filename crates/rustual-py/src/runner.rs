@@ -24,6 +24,8 @@ pub struct AppConfig {
     /// `(name, factory)` from `MODES`.
     modes: Vec<(String, Py<PyAny>)>,
     default_mode: Option<String>,
+    /// Makes the default screen (`App.get_default_screen`).
+    default_screen: Option<Py<PyAny>>,
     themes: Vec<ThemeSpec>,
     command_palette: bool,
     /// `App.AUTO_FOCUS`.
@@ -55,8 +57,8 @@ pub struct ThemeSpec {
     panel: Option<String>,
     boost: Option<String>,
     dark: bool,
-    luminosity_spread: f32,
-    text_alpha: f32,
+    luminosity_spread: f64,
+    text_alpha: f64,
     variables: std::collections::HashMap<String, String>,
     ansi: bool,
 }
@@ -154,6 +156,9 @@ fn build_app(py: Python<'_>, app: &Bound<'_, PyAny>, cfg: AppConfig) -> PyResult
     }
     if let Some(m) = &cfg.default_mode {
         a = a.default_mode(m);
+    }
+    if let Some(f) = cfg.default_screen {
+        a = a.default_screen(factory(f));
     }
     Ok(a)
 }
@@ -398,6 +403,22 @@ impl PilotHandle {
 
     fn screen_text(&self) -> PyResult<String> {
         Ok(self.pilot()?.screen_text())
+    }
+
+    /// Rows of `(symbol, fg, bg, attrs)` per cell, colors as `#RRGGBB` (for tests and
+    /// comparisons with Textual; wide characters leave an empty symbol in the next cell).
+    #[allow(clippy::type_complexity)]
+    fn cells(&self) -> PyResult<Vec<Vec<(String, String, String, u8)>>> {
+        let canvas = self.pilot()?.canvas();
+        let size = canvas.size();
+        Ok((0..size.height)
+            .map(|y| {
+                (0..size.width)
+                    .filter_map(|x| canvas.get(x, y))
+                    .map(|c| (c.symbol.clone(), c.fg.hex(), c.bg.hex(), c.attrs.0))
+                    .collect()
+            })
+            .collect())
     }
 
     fn notifications(&self) -> PyResult<Vec<String>> {

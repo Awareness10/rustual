@@ -47,20 +47,20 @@ pub struct BarCell {
 /// `ScrollBarRender.render_bar`, or None when there is no thumb.
 fn thumb_eighths(
     size: i32,
-    virtual_size: f32,
-    window_size: f32,
-    position: f32,
+    virtual_size: f64,
+    window_size: f64,
+    position: f64,
 ) -> Option<(i32, i32, i32, i32)> {
     let len_bars = 8;
-    if window_size <= 0.0 || size <= 0 || virtual_size <= 0.0 || size as f32 == virtual_size {
+    if window_size <= 0.0 || size <= 0 || virtual_size <= 0.0 || size as f64 == virtual_size {
         return None;
     }
-    let bar_ratio = virtual_size / size as f32;
+    let bar_ratio = virtual_size / size as f64;
     let thumb_size = (window_size / bar_ratio).max(1.0);
     let position_ratio = position / (virtual_size - window_size);
-    let position = (size as f32 - thumb_size) * position_ratio;
-    let start = (position * len_bars as f32) as i32;
-    let end = start + (thumb_size * len_bars as f32).ceil() as i32;
+    let position = (size as f64 - thumb_size) * position_ratio;
+    let start = (position * len_bars as f64) as i32;
+    let end = start + (thumb_size * len_bars as f64).ceil() as i32;
     let (start_index, start_bar) = (start.max(0) / len_bars, start.max(0) % len_bars);
     let (end_index, end_bar) = (end.max(0) / len_bars, end.max(0) % len_bars);
     Some((start_index, start_bar, end_index, end_bar))
@@ -70,9 +70,9 @@ fn thumb_eighths(
 /// 0 when the content fits (no thumb). `back` / `bar` are the track and thumb colors.
 pub fn render_bar(
     size: i32,
-    virtual_size: f32,
-    window_size: f32,
-    position: f32,
+    virtual_size: f64,
+    window_size: f64,
+    position: f64,
     vertical: bool,
     back: Color,
     bar: Color,
@@ -203,7 +203,7 @@ pub(crate) fn bar_region(node: &Node, vertical: bool) -> Option<Region> {
 
 /// `(size, virtual_size, window_size, position)` of a node's scrollbar, as Textual's
 /// `ScrollBar` reactives (`window_size` is 0 when the content fits).
-pub(crate) fn bar_metrics(node: &Node, vertical: bool) -> (i32, f32, f32, f32) {
+pub(crate) fn bar_metrics(node: &Node, vertical: bool) -> (i32, f64, f64, f64) {
     let l = &node.layout;
     let cr = l.content_region;
     let (size, virt, pos) = if vertical {
@@ -212,7 +212,7 @@ pub(crate) fn bar_metrics(node: &Node, vertical: bool) -> (i32, f32, f32, f32) {
         (cr.width, l.virtual_size.width, node.scroll_offset.x)
     };
     let window = if size < virt { size } else { 0 };
-    (size, virt as f32, window as f32, pos as f32)
+    (size, virt as f64, window as f64, pos as f64)
 }
 
 /// A grabbed (or pressed) scrollbar.
@@ -390,7 +390,7 @@ impl AppState {
             return;
         }
         let delta = if g.vertical { y } else { x } - g.grab_pos;
-        let pos = g.grab_offset as f32 + delta as f32 * (virt / window);
+        let pos = g.grab_offset as f64 + delta as f64 * (virt / window);
         let max = node.layout.max_scroll();
         let pos = pos.round() as i32;
         let mut off = node.scroll_offset;

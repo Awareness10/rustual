@@ -75,10 +75,10 @@ impl InlineStyles {
             .or_else(|| ctx.var_color("link-background-hover"))
             .map(|c| bg.composite(c));
         InlineStyles {
-            strong: partial(ctx.component_style("strong"), &base),
-            em: partial(ctx.component_style("em"), &base),
-            strike: partial(ctx.component_style("s"), &base),
-            code: partial(ctx.component_style("code_inline"), &base),
+            strong: partial(ctx.markup_class_style("strong"), &base),
+            em: partial(ctx.markup_class_style("em"), &base),
+            strike: partial(ctx.markup_class_style("s"), &base),
+            code: partial(ctx.markup_class_style("code_inline"), &base),
             link,
             link_hover,
         }

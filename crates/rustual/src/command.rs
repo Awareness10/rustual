@@ -433,7 +433,7 @@ pub(crate) fn palette_binding() -> Binding {
 fn invoking_screen(state: &AppState) -> (Option<NodeId>, Option<NodeId>) {
     if is_open(state) && state.screens.len() > 1 {
         let screen = state.screens[state.screens.len() - 2];
-        (Some(screen), state.screen_focus.get(&screen).copied())
+        (Some(screen), state.dom.screen_focus.get(&screen).copied())
     } else {
         (state.active_screen(), state.dom.focused)
     }

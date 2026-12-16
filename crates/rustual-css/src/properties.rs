@@ -14,7 +14,6 @@ pub const IGNORED_PROPERTIES: &[&str] = &[
     "constrain-y",
     "overlay",
     "expand",
-    "line-pad",
     "split",
     "scrollbar-visibility",
 ];
@@ -131,6 +130,7 @@ impl Styles {
             "keyline" => self.keyline = Some(keyline(name, t)?),
             "opacity" => self.opacity = Some(fraction(name, t)?),
             "text-opacity" => self.text_opacity = Some(fraction(name, t)?),
+            "line-pad" => self.line_pad = Some(non_negative(name, one(name, t)?)?),
             "text-style" => self.text_style = Some(text_style(t)?),
             "text-align" => self.text_align = Some(enum_value(name, t, TEXT_ALIGN)?),
             "text-wrap" => self.text_wrap = Some(enum_value(name, t, TEXT_WRAP)?),
@@ -535,16 +535,16 @@ fn set_edge(mut s: Spacing, name: &str, v: i32) -> Spacing {
     s
 }
 
-fn percent(s: &str) -> Option<f32> {
-    s.strip_suffix('%')?.parse::<f32>().ok().map(|v| v / 100.0)
+fn percent(s: &str) -> Option<f64> {
+    s.strip_suffix('%')?.parse::<f64>().ok().map(|v| v / 100.0)
 }
 
 /// `0.5` or `50%`, clamped to 0..1.
-fn fraction(name: &str, t: &[&str]) -> Result<f32, String> {
+fn fraction(name: &str, t: &[&str]) -> Result<f64, String> {
     let s = one(name, t)?;
     let v = match percent(s) {
         Some(v) => v,
-        None => s.parse::<f32>().map_err(|_| {
+        None => s.parse::<f64>().map_err(|_| {
             format!("invalid value {s:?} for '{name}'; expected a number or percentage")
         })?,
     };
@@ -1205,6 +1205,15 @@ mod tests {
         );
         // `initial` leaves the property unset.
         assert_eq!(s("link-background: initial").link_background, None);
+    }
+
+    #[test]
+    fn line_pad() {
+        assert_eq!(s("line-pad: 2").line_pad, Some(2));
+        assert_eq!(s("line-pad: 0").get_line_pad(), 0);
+        assert_eq!(Styles::new().get_line_pad(), 0);
+        assert!(err("line-pad: -1").contains("line-pad"));
+        assert!(is_known_property("line-pad"));
     }
 
     #[test]

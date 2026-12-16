@@ -113,6 +113,9 @@ SelectOverlay {
         border: tall $border;
         background-tint: $foreground 5%;
     }
+    & > .option-list--option {
+        padding: 0 1;
+    }
     & > .option-list--option-highlighted {
         color: $foreground;
         background: $block-cursor-blurred-background;
@@ -359,6 +362,8 @@ impl Widget for SelectOverlay {
         let scroll = ctx.scroll_offset.y;
         let highlighted = ctx.component_style("option-list--option-highlighted");
         let hover = ctx.component_style("option-list--option-hover");
+        // Each option is padded inside its (highlight) background, as in Textual.
+        let pad = ctx.component_padding("option-list--option");
         let mut lines = Vec::new();
         for y in 0..ctx.size.height {
             let i = (y + scroll) as usize;
@@ -378,12 +383,17 @@ impl Widget for SelectOverlay {
                 text = Text::styled(text.plain_text(), Style::new().dim());
             }
             let mut strip = Strip::default();
+            if pad.left > 0 {
+                strip.push(Span::new(" ".repeat(pad.left as usize), line_style.clone()));
+            }
             for s in text.spans {
                 strip.push(Span::new(
                     s.text.replace('\n', " "),
                     line_style.combine(&s.style),
                 ));
             }
+            let inner = (width - pad.right.max(0)).max(0);
+            let strip = strip.set_cell_len(inner, &line_style);
             lines.push(strip.set_cell_len(width, &line_style));
         }
         Content::Lines(lines)
@@ -646,7 +656,7 @@ impl<T: Clone + PartialEq + Send + 'static> Select<T> {
             search_timer: None,
         };
         // Inline style: must beat `ModalScreen { background: $background 60% }`.
-        ctx.push_modal(
+        ctx.push_overlay(
             SelectOverlayScreen {
                 overlay: Some(overlay),
                 region: Region::new(region.x, y, region.width.max(1), height),

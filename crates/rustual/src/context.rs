@@ -649,6 +649,16 @@ impl<'a> Ctx<'a> {
         self.app.push_screen(pusher, screen.into(), true)
     }
 
+    /// Push a modal screen that is part of this widget, as Textual mounts overlays (e.g.
+    /// `Select`'s list) as the widget's children: focus inside it is focus within this widget
+    /// (`:focus-within`), which itself loses `:focus` meanwhile.
+    pub fn push_overlay(&mut self, screen: impl Into<Child>) -> NodeId {
+        let owner = self.node;
+        let id = self.app.push_screen(owner, screen.into(), true);
+        self.app.dom.screen_owner.insert(id, owner);
+        id
+    }
+
     /// Pop the top screen; the pusher receives [`crate::app::ScreenDismissed`].
     pub fn pop_screen(&mut self) {
         self.app.queue.push_back(Pending::PopScreen(None));

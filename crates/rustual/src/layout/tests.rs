@@ -88,11 +88,11 @@ fn st() -> Styles {
     Styles::default()
 }
 
-fn cells(v: f32) -> Option<Scalar> {
+fn cells(v: f64) -> Option<Scalar> {
     Some(Scalar::cells(v))
 }
 
-fn fr(v: f32) -> Option<Scalar> {
+fn fr(v: f64) -> Option<Scalar> {
     Some(Scalar::fr(v))
 }
 

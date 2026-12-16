@@ -339,7 +339,6 @@ pub(crate) struct AppState {
     /// screen → node that pushed it.
     pub screen_pushers: HashMap<NodeId, NodeId>,
     /// screen → node focused when another screen was pushed on top.
-    pub screen_focus: HashMap<NodeId, NodeId>,
     pub scroll_visible_request: Option<NodeId>,
     pub bell_count: usize,
     pub notifications: Vec<Notification>,
@@ -432,7 +431,6 @@ impl App {
             mouse_down_on: None,
             mouse_pos: None,
             screen_pushers: HashMap::new(),
-            screen_focus: HashMap::new(),
             scroll_visible_request: None,
             bell_count: 0,
             notifications: Vec::new(),
@@ -762,14 +760,19 @@ impl AppState {
         }
         let root = self.root;
         self.register_css(root);
-        // The root's compose() goes onto the default screen.
+        // The root's compose() goes onto the default screen (made first, as Textual has it
+        // before the app composes).
+        let default_screen = match self.screens_ext.default_screen.clone() {
+            Some(factory) => factory(),
+            None => Child::new(Box::new(Screen::new())),
+        };
         let children = self
             .dom
             .get_mut(root)
             .and_then(|n| n.widget.as_mut())
             .map(|w| w.compose())
             .unwrap_or_default();
-        let screen = self.mount_screen(Child::new(Box::new(Screen::new())).with(children), false);
+        let screen = self.mount_screen(default_screen.with(children), false);
         self.screens.push(screen);
         self.queue.push_back(Pending::Mount(root));
         self.process_queue();
@@ -945,7 +948,7 @@ impl AppState {
 
     pub(crate) fn push_screen(&mut self, pusher: NodeId, child: Child, modal: bool) -> NodeId {
         if let (Some(top), Some(f)) = (self.active_screen(), self.dom.focused) {
-            self.screen_focus.insert(top, f);
+            self.dom.screen_focus.insert(top, f);
         }
         let id = self.mount_screen(child, modal);
         self.screens.push(id);
@@ -963,6 +966,7 @@ impl AppState {
         }
         let screen = self.screens.pop().expect("screen");
         let pusher = self.screen_pushers.remove(&screen);
+        self.dom.screen_owner.remove(&screen);
         if self.last_active_screen == Some(screen) {
             // Textual sends `ScreenSuspend` before the popped screen goes away.
             self.last_active_screen = None;
@@ -979,6 +983,7 @@ impl AppState {
         }
         if let Some(top) = self.active_screen() {
             let f = self
+                .dom
                 .screen_focus
                 .remove(&top)
                 .filter(|f| self.dom.contains(*f));
@@ -1396,6 +1401,17 @@ impl AppState {
 
     pub(crate) fn set_focus(&mut self, id: Option<NodeId>) {
         let id = id.filter(|i| self.dom.contains(*i));
+        if let Some(i) = id {
+            // Focus is per screen (Textual `Screen.set_focus`): a widget on a screen under the
+            // top one becomes that screen's focus, restored when it is on top again.
+            let screen = self.dom.screen_of(i);
+            if let Some(s) =
+                screen.filter(|s| Some(*s) != self.active_screen() && self.screens.contains(s))
+            {
+                self.dom.screen_focus.insert(s, i);
+                return;
+            }
+        }
         if self.dom.focused == id {
             return;
         }
@@ -1490,7 +1506,7 @@ impl AppState {
         let focus = if screen == self.active_screen() {
             self.dom.focused
         } else {
-            screen.and_then(|s| self.screen_focus.get(&s).copied())
+            screen.and_then(|s| self.dom.screen_focus.get(&s).copied())
         };
         let start = focus.or(screen).unwrap_or(self.root);
         let mut chain = self.dom.ancestors_with_self(start);

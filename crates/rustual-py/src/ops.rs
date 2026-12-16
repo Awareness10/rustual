@@ -41,6 +41,19 @@ pub fn matches(node: Node, selector: &str) -> PyResult<bool> {
     with_dom(|dom| Ok(dom.contains(n(node)) && sel.matches(dom.node_ref(n(node)))))
 }
 
+/// Whether `node` has the pseudo class `name` (`focus`, `hover`, `disabled`, ...).
+#[pyfunction]
+pub fn has_pseudo_class(node: Node, name: &str) -> PyResult<bool> {
+    use rustual::css::SelectorNode;
+    with_dom(|dom| Ok(dom.contains(n(node)) && dom.node_ref(n(node)).has_pseudo_class(name)))
+}
+
+/// The focused widget as seen from `node`'s screen (a screen under another keeps its focus).
+#[pyfunction]
+pub fn focus_for(node: Node) -> PyResult<Option<Node>> {
+    with_dom(|dom| Ok(dom.focus_for(n(node)).map(node_to_int)))
+}
+
 /// The Python object mounted at `node`, or `None` for nodes created by Rust widgets.
 #[pyfunction]
 pub fn node_object(py: Python<'_>, node: Node) -> PyResult<Option<Py<PyAny>>> {
@@ -705,6 +718,12 @@ pub fn current_mode() -> PyResult<String> {
 #[pyfunction]
 pub fn is_scrolling(node: Node) -> PyResult<bool> {
     with_ctx(|ctx| Ok(ctx.is_scrolling(n(node))))
+}
+
+/// Whether `node` may be maximized (Textual `Widget.allow_maximize`).
+#[pyfunction]
+pub fn allow_maximize(node: Node) -> PyResult<bool> {
+    with_dom(|dom| Ok(rustual::screens::allow_maximize(dom, n(node))))
 }
 
 #[pyfunction]

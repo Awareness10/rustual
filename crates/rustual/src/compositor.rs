@@ -8,7 +8,7 @@
 //! 3. Render content (`Widget::render`) into `content_region`: `Content::Text` is wrapped to the
 //!    content width with `text-align`, `text-wrap`, `text-overflow`, then positioned by
 //!    `content-align` (horizontal/vertical); `Content::Lines` drawn as-is. Base style is the
-//!    widget's color (incl. `auto`) and `text-style` (see `widget::style_from_styles`).
+//!    widget's color (incl. `auto`) and `text-style` (see `widget::text_style_over`).
 //!    `text-opacity` blends text toward the background.
 //! 4. Draw scrollbars inside the padding, at the edges of `content_region`
 //!    (vertical: right, horizontal: bottom, plus corner) using `scrollbar-*` colors, with
@@ -22,11 +22,12 @@
 use crate::dom::{Dom, Node, NodeId};
 use crate::layout::Arrangement;
 use crate::scrollbar;
-use crate::widget::{style_from_styles, Content, RenderCtx, RenderEnv};
-use rustual_css::{AlignH, AlignV, BorderEdge, ColorValue, Hatch, Styles, TextAlign, Visibility};
+use crate::widget::{text_style_over, Content, RenderCtx, RenderEnv};
+use rustual_css::{AlignH, AlignV, BorderEdge, ColorValue, Hatch, TextAlign, Visibility};
 use rustual_render::border::BorderCellStyle;
 use rustual_render::{
-    Attrs, BorderKind, Canvas, Cell, Color, Justify, Region, Size, Strip, Style, Text, TextOverflow,
+    Attrs, BorderKind, Canvas, Cell, Color, Justify, Region, Size, Span, Strip, Style, Text,
+    TextOverflow,
 };
 
 pub fn render(dom: &Dom, env: &RenderEnv, layers: &[(NodeId, &Arrangement)], size: Size) -> Canvas {
@@ -77,7 +78,7 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
         .into_iter()
         .filter_map(|a| dom.get(a))
         .map(|n| n.styles.get_opacity().clamp(0.0, 1.0))
-        .product::<f32>();
+        .product::<f64>();
     if opacity <= 0.0 {
         return;
     }
@@ -87,9 +88,6 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
         None
     };
 
-    // Outer background: what is beneath the widget.
-    let outer_bg = sample_bg(canvas, clip);
-
     // 1. background
     // Hidden ancestors aren't painted, but (as in Textual, which derives backgrounds from the
     // ancestor chain) their backgrounds still show behind their visible descendants.
@@ -97,7 +95,20 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
     if !hidden_bg.is_transparent() {
         canvas.fill(region, clip, hidden_bg);
     }
-    let bg = styles.get_background();
+    // Likewise a maximized widget sits on its (unpainted) ancestors' background, not on the
+    // screen it is shown over.
+    let maximized = dom
+        .screen_of(id)
+        .and_then(|s| dom.get(s))
+        .is_some_and(|s| s.maximized == Some(id));
+    if maximized {
+        if let Some(p) = dom.parent(id) {
+            canvas.fill(region, clip, crate::widget::effective_background(dom, p));
+        }
+    }
+    // Outer background: what is beneath the widget.
+    let outer_bg = sample_bg(canvas, clip);
+    let bg = crate::widget::tinted_background(styles);
     if node.is_screen && bg.a < 1.0 && !bg.is_transparent() {
         // A translucent screen (e.g. ModalScreen's `$background 60%`) dims the screen beneath
         // rather than erasing it: composite the color over every cell, keeping the glyphs.
@@ -105,11 +116,18 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
         for y in area.y..area.bottom() {
             for x in area.x..area.right() {
                 if let Some(c) = canvas.get_mut(x, y) {
+                    if !dom.ansi {
+                        crate::filter::bake_dim(&mut c.fg, c.bg, &mut c.attrs);
+                    }
                     c.bg = c.bg.composite(bg);
                     c.fg = c.fg.composite(bg);
                 }
             }
         }
+    } else if !node.is_screen && bg.a < 1.0 && !bg.is_transparent() && opacity >= 1.0 {
+        // A translucent background composites over the ancestors' background colors (Textual's
+        // `background_colors`), not over what is drawn beneath (e.g. a screen under a modal).
+        canvas.fill(region, clip, crate::widget::effective_background(dom, id));
     } else if !bg.is_transparent() {
         // Textual's `background_colors` already fades the background by the opacity, and the
         // whole widget is faded again below (its `_apply_opacity` post-pass), so a translucent
@@ -124,19 +142,7 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
             .unwrap_or(Color::BLACK);
         canvas.fill(region, clip, parent_bg);
     }
-    if let Some(tint) = styles.background_tint {
-        if !tint.is_transparent() {
-            for y in clip.y..clip.bottom() {
-                for x in clip.x..clip.right() {
-                    if let Some(c) = canvas.get_mut(x, y) {
-                        c.bg = c.bg.tint(tint);
-                    }
-                }
-            }
-        }
-    }
     let inner_bg = sample_bg(canvas, clip);
-    let fg = resolve_fg(styles, inner_bg);
 
     // 2. border + titles
     let mut border = styles.get_border();
@@ -148,7 +154,7 @@ fn paint_node(canvas: &mut Canvas, dom: &Dom, env: &RenderEnv, id: NodeId, node:
         }
     }
     paint_border(canvas, border, region, clip, inner_bg, outer_bg);
-    paint_labels(canvas, dom, env, id, node, inner_bg, outer_bg, fg, clip);
+    paint_labels(canvas, dom, env, id, node, inner_bg, outer_bg, clip);
 
     // 3. content (+ hatch over its blank cells; keylines, which Textual renders as a
     // container's content)
@@ -277,15 +283,6 @@ fn effectively_hidden(dom: &Dom, id: NodeId) -> bool {
     false
 }
 
-/// The widget's text color over `bg` (resolving `auto`); WHITE if unset.
-fn resolve_fg(styles: &Styles, bg: Color) -> Color {
-    match styles.color {
-        Some(ColorValue::Color(c)) => bg.composite(c),
-        Some(ColorValue::Auto(a)) => bg.composite(bg.get_contrast_text(a)),
-        None => Color::WHITE,
-    }
-}
-
 /// Style for one border cell given Textual's location code (see `_border.py::get_box`).
 fn border_cell_style(loc: BorderCellStyle, color: Color, inner: Color, outer: Color) -> Style {
     match loc {
@@ -393,7 +390,6 @@ fn paint_labels(
     node: &Node,
     inner: Color,
     outer: Color,
-    fg: Color,
     clip: Region,
 ) {
     let styles = &node.styles;
@@ -455,11 +451,9 @@ fn paint_labels(
         let label_strip = Strip::new(spans);
         // Base style from the edge's label location (BORDER_LABEL_LOCATIONS uses the middle column).
         let loc = edge.kind.locations()[row][1];
+        // Unstyled labels take the border's own style: the border color (Textual composes the
+        // label style over `inner/outer + Style(foreground=border_color)`).
         let mut base = border_cell_style(loc, edge.color, inner, outer);
-        // Labels default to the widget's text color on the border's background.
-        if matches!(loc, BorderCellStyle::Normal | BorderCellStyle::Outer) {
-            base.fg = Some(fg);
-        }
         let (flip_top, flip_bottom) = edge.kind.title_flip();
         if (row == 0 && flip_top) || (row == 2 && flip_bottom) {
             std::mem::swap(&mut base.fg, &mut base.bg);
@@ -521,8 +515,10 @@ fn paint_content(
     let Some(widget) = node.widget() else { return };
     let ctx = RenderCtx::new(dom, env, id, cr.size());
     let content = widget.render(&ctx);
+    // The widget's background (tinted, faded by opacity) is already painted: text colors,
+    // `auto` ones included, go over what is there, as Textual's `background_colors`.
     let inner_bg = sample_bg(canvas, cr.intersection(&clip));
-    let mut base = style_from_styles(&node.styles, inner_bg);
+    let mut base = text_style_over(&node.styles, inner_bg);
     // The background is already painted; let text show it (and any translucency) through.
     base.bg = None;
     if base.fg.is_none() {
@@ -533,11 +529,18 @@ fn paint_content(
         return;
     }
     let is_text = matches!(content, Content::Text(_));
+    // `line-pad`: text wraps `2 * pad` narrower and every line gets `pad` blank cells at both
+    // ends, styled like the text (so e.g. a focused Button's `reverse` covers them), as Textual.
+    let line_pad = if is_text {
+        node.styles.get_line_pad().clamp(0, (cr.width / 2).max(0))
+    } else {
+        0
+    };
     let lines: Vec<Strip> = match content {
         Content::Empty => return,
         Content::Text(t) => {
             let (overflow, no_wrap) = ctx.text_overflow();
-            t.wrap(cr.width, ctx.justify(), overflow, no_wrap)
+            t.wrap(cr.width - line_pad * 2, ctx.justify(), overflow, no_wrap)
         }
         Content::Lines(lines) => lines,
     };
@@ -550,7 +553,7 @@ fn paint_content(
     let block_w = if justified {
         cr.width
     } else {
-        lines.iter().map(|l| l.cell_len()).max().unwrap_or(0)
+        lines.iter().map(|l| l.cell_len()).max().unwrap_or(0) + line_pad * 2
     };
     let block_h = lines.len() as i32;
     let off_x = match align_h {
@@ -574,6 +577,24 @@ fn paint_content(
             split_leading_pad(line)
         } else {
             (0, line.clone())
+        };
+        let line = if line_pad > 0 {
+            let blank = || Span::new(" ".repeat(line_pad as usize), Style::default());
+            let mut text = line.spans.clone();
+            // Justification fill after the text is layout too: the right pad follows the text.
+            while justified
+                && text
+                    .last()
+                    .is_some_and(|s| s.style.is_empty() && s.text.chars().all(|c| c == ' '))
+            {
+                text.pop();
+            }
+            let mut spans = vec![blank()];
+            spans.extend(text);
+            spans.push(blank());
+            Strip::new(spans)
+        } else {
+            line
         };
         canvas.put_strip(cr.x + off_x + pad, y, &line, content_clip, &base);
     }
